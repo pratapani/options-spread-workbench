@@ -59,9 +59,17 @@ function log(line) {
 
 function run(cmd, args, opts = {}) {
   return new Promise((resolve, reject) => {
-    const p = spawn(cmd, args, {windowsHide: true, ...opts});
+    const {timeoutMs = 0, ...spawnOpts} = opts;
+    const p = spawn(cmd, args, {windowsHide: true, ...spawnOpts});
     let out = '';
     let err = '';
+    let settled = false;
+    const timeout = timeoutMs ? setTimeout(() => {
+      p.kill();
+      const detail = err.trim() ? ` ${err.trim()}` : '';
+      settled = true;
+      reject(new Error(`${cmd} timed out after ${timeoutMs / 1000}s.${detail}`));
+    }, timeoutMs) : null;
 
     p.stdout?.on('data', d => {
       out += d.toString();
@@ -73,8 +81,16 @@ function run(cmd, args, opts = {}) {
       d.toString().split(/\r?\n/).forEach(x => log('[stderr] ' + x));
     });
 
-    p.on('error', reject);
+    p.on('error', error => {
+      if (settled) return;
+      settled = true;
+      if (timeout) clearTimeout(timeout);
+      reject(error);
+    });
     p.on('close', code => {
+      if (settled) return;
+      settled = true;
+      if (timeout) clearTimeout(timeout);
       if (code === 0) resolve({out, err});
       else reject(new Error(`${cmd} exited with code ${code}`));
     });
@@ -376,10 +392,13 @@ async function updateRemoteSessionToken(host, user, key, remoteDir, token) {
     await run('scp', [
       '-q',
       '-o', 'ConnectTimeout=12',
+      '-o', 'ConnectionAttempts=1',
+      '-o', 'BatchMode=yes',
+      '-o', 'StrictHostKeyChecking=accept-new',
       '-i', key,
       tokenFile,
       `${user}@${host}:${remoteToken}`
-    ]);
+    ], {timeoutMs: 30000});
 
     const updateEnvCmd =
       `cd ${remoteDir} && ` +
@@ -396,10 +415,13 @@ async function updateRemoteSessionToken(host, user, key, remoteDir, token) {
 
     await run('ssh', [
       '-o', 'ConnectTimeout=12',
+      '-o', 'ConnectionAttempts=1',
+      '-o', 'BatchMode=yes',
+      '-o', 'StrictHostKeyChecking=accept-new',
       '-i', key,
       `${user}@${host}`,
       updateEnvCmd
-    ]);
+    ], {timeoutMs: 30000});
 
     log('✓ Session token updated in EC2 .env');
   } finally {
