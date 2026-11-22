@@ -36,7 +36,9 @@ LOT:num(c.lot_size??c.lot)||1,
 BREAKEVEN:num(c.breakeven),
 "P:L":num(c.profit_to_loss??c["p:l"]),
 SELL_IV:num(c.sell_iv),
-BUY_IV:num(c.buy_iv)
+BUY_IV:num(c.buy_iv),
+SELL_DELTA:num(c.sell_delta),
+BUY_DELTA:num(c.buy_delta)
 }}).filter(r=>r.STOCK);
 function score(r,minOtm,maxOtm,maxWidth,minPL,maxPL){
 const otm=Math.max(0,Math.min(1,(r["OTM%"]-minOtm)/Math.max(.1,maxOtm-minOtm)));
@@ -52,16 +54,20 @@ const addMonthsISO=(months)=>{const d=new Date();d.setMonth(d.getMonth()+months)
 const toExpiryISO=v=>{if(!v)return "";const s=String(v).trim();if(/^\d{4}-\d{2}-\d{2}$/.test(s))return s;const m=s.match(/^(\d{2})-([A-Za-z]{3})-(\d{4})$/);if(!m)return "";const months={Jan:"01",Feb:"02",Mar:"03",Apr:"04",May:"05",Jun:"06",Jul:"07",Aug:"08",Sep:"09",Oct:"10",Nov:"11",Dec:"12"};return months[m[2]]?`${m[3]}-${months[m[2]]}-${m[1]}`:""};
 const formatExpiryDisplay=v=>{if(!v)return "—";const s=String(v).trim();const m=s.match(/^(\d{4})-(\d{2})-(\d{2})$/);if(m){const months=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];return `${m[3]}-${months[Number(m[2])-1]}-${m[1]}`};return s};
 const expiryFromRows=rows=>{const values=[...new Set(rows.map(r=>String(r.EXPIRY||"").trim()).filter(Boolean))];return values.length===1?values[0]:values.length>1?"Mixed expiries":""};
+const timestampFromName=name=>{const match=String(name||"").match(/_(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})-(\d{2})\.csv$/i);if(!match)return null;const date=new Date(`${match[1]}T${match[2]}:${match[3]}:${match[4]}`);return Number.isNaN(date.getTime())?null:date};
+const formatDataTimestamp=date=>date?date.toLocaleString("en-IN",{day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit",second:"2-digit"}):"—";
 
 function App(){
 const loadedResult=useRef("");
 const[showSessionToken,setShowSessionToken]=useState(false);
-const[rows,setRows]=useState([]),[fileName,setFileName]=useState(""),[strategy,setStrategy]=useState("BULL_PUT"),[minOtm,setMinOtm]=useState(3),[maxOtm,setMaxOtm]=useState(8),[maxWidth,setMaxWidth]=useState(200),[minPL,setMinPL]=useState(3),[maxPL,setMaxPL]=useState(5),[expiry,setExpiry]=useState(""),[topN,setTopN]=useState(10),[sortBy,setSortBy]=useState("SCORE"),[view,setView]=useState("all"),[search,setSearch]=useState(""),[selected,setSelected]=useState(null),[plSelection,setPlSelection]=useState(null),[page,setPage]=useState(1),[pageSize,setPageSize]=useState(25),[loadingDemo,setLoadingDemo]=useState(false),[gradeFilter,setGradeFilter]=useState(["A+","A","B","C","D"]),[gradeOpen,setGradeOpen]=useState(false),[filterNotice,setFilterNotice]=useState(""),[applied,setApplied]=useState({minOtm:3,maxOtm:8,maxWidth:200,minPL:3,maxPL:5,grades:["A+","A","B","C","D"],search:""}),[scenario,setScenario]=useState(null),[controller,setController]=useState({running:false,status:"idle",message:"Ready",lines:[],error:null}),[runCfg,setRunCfg]=useState({host:"",user:"ec2-user",keyPath:"",remoteDir:"/home/ec2-user/option-scanner",csvPublicDir:"",sessionToken:"",minOI:100000,minVolume:100000}),[runPanel,setRunPanel]=useState(true),[lastRunConfig,setLastRunConfig]=useState(null),[logTimes,setLogTimes]=useState([]),[completeFilters,setCompleteFilters]=useState({}),[csvInputKey,setCsvInputKey]=useState(0);
+const[rows,setRows]=useState([]),[fileName,setFileName]=useState(""),[dataTimestamp,setDataTimestamp]=useState(null),[strategy,setStrategy]=useState("BULL_PUT"),[minOtm,setMinOtm]=useState(5),[maxOtm,setMaxOtm]=useState(20),[maxWidth,setMaxWidth]=useState(2000),[minPL,setMinPL]=useState(1),[maxPL,setMaxPL]=useState(8),[minDelta,setMinDelta]=useState(.05),[maxDelta,setMaxDelta]=useState(.10),[expiry,setExpiry]=useState(""),[topN,setTopN]=useState(25),[sortBy,setSortBy]=useState("SCORE"),[view,setView]=useState("all"),[search,setSearch]=useState(""),[selected,setSelected]=useState(null),[plSelection,setPlSelection]=useState(null),[page,setPage]=useState(1),[pageSize,setPageSize]=useState(25),[loadingDemo,setLoadingDemo]=useState(false),[gradeFilter,setGradeFilter]=useState(["A+","A","B","C","D"]),[gradeOpen,setGradeOpen]=useState(false),[filterNotice,setFilterNotice]=useState(""),[applied,setApplied]=useState({minOtm:5,maxOtm:20,maxWidth:2000,minPL:1,maxPL:8,minDelta:.05,maxDelta:.10,grades:["A+","A","B","C","D"],search:""}),[scenario,setScenario]=useState(null),[controller,setController]=useState({running:false,status:"idle",message:"Ready",lines:[],error:null}),[runCfg,setRunCfg]=useState({host:"",user:"ec2-user",keyPath:"",remoteDir:"/home/ec2-user/option-scanner",csvPublicDir:"",sessionToken:"",minOI:10000,minVolume:10000}),[runPanel,setRunPanel]=useState(true),[lastRunConfig,setLastRunConfig]=useState(null),[logTimes,setLogTimes]=useState([]),[completeFilters,setCompleteFilters]=useState({}),[csvInputKey,setCsvInputKey]=useState(0);
 
 const isCall=strategy==="BEAR_CALL";
+const[hoveredRow,setHoveredRow]=useState(null);
 const[bestPicksMinProfitEnabled,setBestPicksMinProfitEnabled]=useState(true);
 const[stockNameFilter,setStockNameFilter]=useState("");
 const[stockMinProfit,setStockMinProfit]=useState("");
+const[leastLossFirst,setLeastLossFirst]=useState(false);
 const[selectedProfitStock,setSelectedProfitStock]=useState("");
 const[selectedWidthBand,setSelectedWidthBand]=useState(-1);
 const strategyLabel=isCall?"Bear Call Spread":"Bull Put Spread";
@@ -73,8 +79,8 @@ React.useEffect(()=>{
   fetch("http://127.0.0.1:8787/api/status").then(r=>r.json()).then(setController).catch(()=>{});
 },[]);
 
-const DEFAULT_FILTERS={minOtm:3,maxOtm:8,maxWidth:200,minPL:3,maxPL:5,grades:["A+","A","B","C","D"],search:""};
-const load=(data,name,scanConfig=null)=>{
+const DEFAULT_FILTERS={minOtm:5,maxOtm:20,maxWidth:2000,minPL:1,maxPL:8,minDelta:.05,maxDelta:.10,grades:["A+","A","B","C","D"],search:""};
+const load=(data,name,scanConfig=null,sourceTimestamp=null)=>{
   const parsed=normalize(data);
   const cfg=scanConfig||null;
   const loadedStrategy=String(cfg?.strategy||parsed[0]?.STRATEGY||strategy).toUpperCase();
@@ -86,6 +92,7 @@ const load=(data,name,scanConfig=null)=>{
   }
   setRows(parsed);
   setFileName(name);
+  setDataTimestamp(sourceTimestamp||timestampFromName(name));
   setSelected(null);
   setScenario(null);
   if(cfg){
@@ -94,13 +101,17 @@ const load=(data,name,scanConfig=null)=>{
     setMaxWidth(num(cfg.maxWidth));
     setMinPL(num(cfg.minPL));
     setMaxPL(num(cfg.maxPL));
-    setApplied(a=>({...a,minOtm:num(cfg.minOtm),maxOtm:num(cfg.maxOtm),maxWidth:num(cfg.maxWidth),minPL:num(cfg.minPL),maxPL:num(cfg.maxPL)}));
+    setMinDelta(num(cfg.minDelta ?? .05));
+    setMaxDelta(num(cfg.maxDelta ?? .10));
+    setApplied(a=>({...a,minOtm:num(cfg.minOtm),maxOtm:num(cfg.maxOtm),maxWidth:num(cfg.maxWidth),minPL:num(cfg.minPL),maxPL:num(cfg.maxPL),minDelta:num(cfg.minDelta ?? .05),maxDelta:num(cfg.maxDelta ?? .10)}));
   }else{
     setMinOtm(DEFAULT_FILTERS.minOtm);
     setMaxOtm(DEFAULT_FILTERS.maxOtm);
     setMaxWidth(DEFAULT_FILTERS.maxWidth);
     setMinPL(DEFAULT_FILTERS.minPL);
     setMaxPL(DEFAULT_FILTERS.maxPL);
+    setMinDelta(DEFAULT_FILTERS.minDelta);
+    setMaxDelta(DEFAULT_FILTERS.maxDelta);
     setApplied({...DEFAULT_FILTERS,grades:[...DEFAULT_FILTERS.grades]});
   }
   setSearch("");
@@ -115,7 +126,7 @@ const handleCsvFile=e=>{
   Papa.parse(f,{
     header:true,
     skipEmptyLines:true,
-    complete:r=>load(r.data,f.name),
+    complete:r=>load(r.data,f.name,null,new Date(f.lastModified)),
     error:err=>syncController({...controller,status:"error",message:err.message||"Unable to parse CSV",error:err.message||"Unable to parse CSV"})
   });
   e.target.value="";
@@ -129,7 +140,7 @@ const matching=useMemo(()=>scored.filter(r=>r.STOCK.toLowerCase().includes(appli
 
 // Base screening is evaluated first. Grade filtering must NOT participate here,
 // because grades are recalculated for the current screening universe below.
-const screened=useMemo(()=>matching.filter(r=>r["OTM%"]>=applied.minOtm&&r["OTM%"]<=applied.maxOtm&&r.WIDTH<=applied.maxWidth&&r["P:L"]>=applied.minPL&&r["P:L"]<=applied.maxPL),[matching,applied.minOtm,applied.maxOtm,applied.maxWidth,applied.minPL,applied.maxPL]);
+const screened=useMemo(()=>matching.filter(r=>r["OTM%"]>=applied.minOtm&&r["OTM%"]<=applied.maxOtm&&r.WIDTH<=applied.maxWidth&&r["P:L"]>=applied.minPL&&r["P:L"]<=applied.maxPL&&(!r.SELL_DELTA||(Math.abs(r.SELL_DELTA)>=applied.minDelta&&Math.abs(r.SELL_DELTA)<=applied.maxDelta))),[matching,applied.minOtm,applied.maxOtm,applied.maxWidth,applied.minPL,applied.maxPL,applied.minDelta,applied.maxDelta]);
 
 // Rank the CURRENT screening universe first. The ranking therefore changes
 // when OTM / width / P:L criteria change.
@@ -261,13 +272,15 @@ const selectedWidthRows=useMemo(()=>{
 
 const selectedBreakdownRows=plSelection?selectedPLRows:selectedWidthRows;
 
-const stockData=useMemo(()=>{const m=new Map();qualified.forEach(r=>{const x=m.get(r.STOCK);if(!x||num(r["PROFIT/LOT"])>num(x.best)){m.set(r.STOCK,{STOCK:r.STOCK,best:num(r["PROFIT/LOT"]),row:r})}});return[...m.values()].sort((a,b)=>b.best-a.best)},[qualified]);
+const stockData=useMemo(()=>{const m=new Map();qualified.forEach(r=>{const x=m.get(r.STOCK);if(!x||num(r["PROFIT/LOT"])>num(x.best)){m.set(r.STOCK,{STOCK:r.STOCK,best:num(r["PROFIT/LOT"]),row:r})}});return[...m.values()].sort((a,b)=>leastLossFirst?num(a.row["LOSS/LOT"])-num(b.row["LOSS/LOT"])||b.best-a.best:b.best-a.best)},[qualified,leastLossFirst]);
 const filteredStockData=useMemo(()=>stockData.filter(item=>item.STOCK.toLowerCase().includes(stockNameFilter.trim().toLowerCase())&&item.best>=num(stockMinProfit)),[stockData,stockNameFilter,stockMinProfit]);
+const rowTooltip=r=>`${r.STOCK}\nProfit / lot: ${money(r["PROFIT/LOT"])}    Loss / lot: ${money(r["LOSS/LOT"])}\n${r.STRATEGY?.replace("_"," ")}: SELL ${integer(r.SELL)} ${r.OPTION_TYPE} / BUY ${integer(r.BUY)} ${r.OPTION_TYPE}\nCredit ${money(r.CREDIT)} · Width ${integer(r.WIDTH)}\nOTM ${r["OTM%"].toFixed(2)}% · OTM pts ${r["OTM PTS"].toFixed(2)}\nP:L 1:${r["P:L"].toFixed(2)} · Grade ${r.GRADE} · Score ${r.SCORE}\nLot ${integer(r.LOT)} · Expiry ${r.EXPIRY||"—"}`;
 
 const validateFilters=()=>{
   const checks=[];
   if(num(minOtm)>num(maxOtm))checks.push("OTM min must be <= OTM max");
   if(num(minPL)>num(maxPL))checks.push("P:L min must be <= P:L max");
+  if(num(minDelta)<0||num(maxDelta)>1||num(minDelta)>num(maxDelta))checks.push("Delta range must be between 0 and 1");
   if(num(maxWidth)<=0)checks.push("Spread width must be greater than zero");
   return checks;
 };
@@ -278,21 +291,27 @@ const applyFilters=()=>{
     return;
   }
   setFilterNotice("");
-  setApplied({minOtm,maxOtm,maxWidth,minPL,maxPL,grades:[...gradeFilter],search});
+  setApplied({minOtm,maxOtm,maxWidth,minPL,maxPL,minDelta,maxDelta,grades:[...gradeFilter],search});
   setView("best");
   setPage(1);
   setGradeOpen(false);
 };
-const resetScreen=()=>{const grades=["A+","A","B","C","D"];setMinOtm(3);setMaxOtm(8);setMaxWidth(200);setMinPL(3);setMaxPL(5);setSearch("");setGradeFilter(grades);setFilterNotice("");setApplied({minOtm:3,maxOtm:8,maxWidth:200,minPL:3,maxPL:5,grades,search:""});setView("best");setPage(1);setGradeOpen(false)};
+const resetScreen=()=>{const grades=["A+","A","B","C","D"];setMinOtm(5);setMaxOtm(20);setMaxWidth(2000);setMinPL(1);setMaxPL(8);setMinDelta(.05);setMaxDelta(.10);setSearch("");setGradeFilter(grades);setFilterNotice("");setApplied({minOtm:5,maxOtm:20,maxWidth:2000,minPL:1,maxPL:8,minDelta:.05,maxDelta:.10,grades,search:""});setView("best");setPage(1);setGradeOpen(false)};
 const openStrategy=r=>{setSelected(r);setScenario({lots:1,spot:r.SPOT,sellStrike:r.SELL,buyStrike:r.BUY,lotSize:r.LOT,sellBid:r.SELL_BID,sellOffer:r.SELL_OFFER,buyBid:r.BUY_BID,buyOffer:r.BUY_OFFER,sellPrice:r.SELL_BID||0,buyPrice:r.BUY_OFFER||0})};
 const updateScenario=(key,value)=>setScenario(s=>({...s,[key]:value}));
 const calc=useMemo(()=>{if(!selected||!scenario)return null;const lots=Math.max(1,num(scenario.lots)),spot=num(scenario.spot),sellStrike=num(scenario.sellStrike),buyStrike=num(scenario.buyStrike),lotSize=Math.max(1,num(scenario.lotSize)),sellPrice=num(scenario.sellPrice),buyPrice=num(scenario.buyPrice);const credit=sellPrice-buyPrice,width=Math.abs(buyStrike-sellStrike),quantity=lotSize*lots,maxProfit=credit*quantity,maxLoss=(width-credit)*quantity,breakeven=isCall?sellStrike+credit:sellStrike-credit,otmPts=isCall?sellStrike-spot:spot-sellStrike,otm=spot>0?(otmPts/spot)*100:0,pl=maxProfit>0?maxLoss/maxProfit:0;return{lots,spot,sellStrike,buyStrike,lotSize,sellPrice,buyPrice,credit,width,maxProfit,maxLoss,breakeven,otm,otmPts,pl,quantity};},[selected,scenario]);
 const setRun=(k,v)=>setRunCfg(x=>({...x,[k]:v}));
 
 const syncController=(x)=>{
-  setController(x);
+  setController(previous=>{
+    const lines=Array.isArray(x.lines)?x.lines:[];
+    const sameLines=previous.lines.length===lines.length&&previous.lines.every((line,index)=>line===lines[index]);
+    const sameStatus=["running","status","message","startedAt","finishedAt","resultFile","error"].every(key=>previous[key]===x[key]);
+    return sameLines&&sameStatus?previous:{...x,lines};
+  });
   if(Array.isArray(x.lines)){
     setLogTimes(prev=>{
+      if(prev.length===x.lines.length)return prev;
       const next=[...prev];
       x.lines.forEach((_,i)=>{if(!next[i])next[i]=new Date().toLocaleTimeString("en-IN",{hour:"2-digit",minute:"2-digit",second:"2-digit"})});
       return next.slice(0,x.lines.length);
@@ -300,11 +319,12 @@ const syncController=(x)=>{
   }
 };
 
-const loadLatestResults=(scanConfig=null)=>{
-  fetch(`http://127.0.0.1:8787/api/results/${resultLatest}?ts=${Date.now()}`).then(r=>{if(!r.ok)throw new Error("No latest scan result is available yet.");return r.text()}).then(t=>Papa.parse(t,{header:true,skipEmptyLines:true,complete:r=>load(r.data,"EC2 Scan · "+new Date().toLocaleString("en-IN"),scanConfig)})).catch(e=>syncController({...controller,status:"error",message:e.message,error:e.message}));
+const loadLatestResults=(scanConfig=null,resultFile="")=>{
+  const sourceName=resultFile||controller.resultFile||"";
+  fetch(`http://127.0.0.1:8787/api/results/${resultLatest}?ts=${Date.now()}`).then(r=>{if(!r.ok)throw new Error("No latest scan result is available yet.");return r.text()}).then(t=>Papa.parse(t,{header:true,skipEmptyLines:true,complete:r=>load(r.data,sourceName||"EC2 Scan",scanConfig)})).catch(e=>syncController({...controller,status:"error",message:e.message,error:e.message}));
 };
 const loadLatest=()=>loadLatestResults(lastRunConfig);
-const pollController=()=>{fetch("http://127.0.0.1:8787/api/status").then(r=>r.json()).then(x=>{syncController(x);if(x.status==="complete"&&x.resultFile&&loadedResult.current!==x.resultFile){loadedResult.current=x.resultFile;loadLatestResults(lastRunConfig)}}).catch(()=>syncController({...controller,status:"offline",message:"Local controller not running"}));};
+const pollController=()=>{fetch("http://127.0.0.1:8787/api/status").then(r=>r.json()).then(x=>{syncController(x);if(x.status==="complete"&&x.resultFile&&loadedResult.current!==x.resultFile){loadedResult.current=x.resultFile;loadLatestResults(lastRunConfig,x.resultFile)}}).catch(()=>syncController({...controller,status:"offline",message:"Local controller not running"}));};
 React.useEffect(()=>{fetch("http://127.0.0.1:8787/api/config").then(r=>r.json()).then(c=>setRunCfg(x=>({...x,host:c.host||x.host,user:c.user||x.user,keyPath:c.keyPath||x.keyPath,remoteDir:c.remoteDir||x.remoteDir,csvPublicDir:c.csvPublicDir||x.csvPublicDir}))).catch(()=>{});pollController();const id=setInterval(pollController,1200);return()=>clearInterval(id)},[strategy]);
 
 const runScan=async()=>{
@@ -317,6 +337,8 @@ const runScan=async()=>{
       maxWidth:num(maxWidth),
       minPL:num(minPL),
       maxPL:num(maxPL),
+      minDelta:num(minDelta),
+      maxDelta:num(maxDelta),
       minOI:num(runCfg.minOI),
       minVolume:num(runCfg.minVolume),
       expiry:String(expiry).trim()
@@ -339,7 +361,7 @@ const runScan=async()=>{
         syncController(q);
         if(!q.running){
           clearInterval(timer);
-          if(q.status==="complete")loadLatestResults(scanConfig);
+          if(q.status==="complete")loadLatestResults(scanConfig,q.resultFile);
         }
       }catch(e){
         clearInterval(timer);
@@ -354,7 +376,7 @@ const runScan=async()=>{
 
 const switchStrategy=next=>{
   if(controller.running)return;
-  setStrategy(next);setRows([]);setFileName("");setSelected(null);setScenario(null);setPlSelection(null);setExpiry("");setCompleteFilters({});setSearch("");setView("all");setPage(1);setApplied({...DEFAULT_FILTERS,grades:[...DEFAULT_FILTERS.grades]});setMinOtm(3);setMaxOtm(8);setMaxWidth(200);setMinPL(3);setMaxPL(5);setGradeFilter([...DEFAULT_FILTERS.grades]);setGradeOpen(false);setLogTimes([]);
+  setStrategy(next);setRows([]);setFileName("");setSelected(null);setScenario(null);setPlSelection(null);setExpiry("");setCompleteFilters({});setSearch("");setView("all");setPage(1);setApplied({...DEFAULT_FILTERS,grades:[...DEFAULT_FILTERS.grades]});setMinOtm(5);setMaxOtm(20);setMaxWidth(2000);setMinPL(1);setMaxPL(8);setMinDelta(.05);setMaxDelta(.10);setGradeFilter([...DEFAULT_FILTERS.grades]);setGradeOpen(false);setLogTimes([]);
 };
 
 return <div className="app">
@@ -396,7 +418,7 @@ return <div className="app">
 </section>
 
 <section className="hero">
-<div><span className="pill">⚡ LIVE SCREENING LOGIC</span><div style={{display:"flex",alignItems:"center",gap:16}}><h2 style={{margin:0}}>Opportunity ranking</h2><span style={{fontSize:11,fontWeight:800,color:"#b7c5d9",letterSpacing:".08em"}}>EXPIRY</span><strong style={{fontSize:16,color:"#ffffff"}}>{formatExpiryDisplay(expiry)}</strong></div><p>Score = OTM 35% + P:L 30% + width 20% + credit/spot 15%. Grades are relative to the currently selected scan criteria. Use this as a shortlist, not as a trade signal.</p></div>
+<div><span className="pill">⚡ LIVE SCREENING LOGIC</span><div style={{display:"flex",alignItems:"center",gap:16,flexWrap:"wrap"}}><h2 style={{margin:0}}>Opportunity ranking</h2><span style={{fontSize:11,fontWeight:800,color:"#b7c5d9",letterSpacing:".08em"}}>EXPIRY</span><strong style={{fontSize:16,color:"#ffffff"}}>{formatExpiryDisplay(expiry)}</strong><span style={{fontSize:11,fontWeight:800,color:"#b7c5d9",letterSpacing:".08em"}}>DATA USED</span><strong style={{fontSize:14,color:"#ffffff"}}>{formatDataTimestamp(dataTimestamp)}</strong></div><p>Score = OTM 35% + P:L 30% + width 20% + credit/spot 15%. Grades are relative to the currently selected scan criteria. Use this as a shortlist, not as a trade signal.</p></div>
 <div className="heroStats"><div><b>{best.length}</b><span>best picks</span></div><div><b>{stats.all}</b><span>strategies</span></div><div><b>{stats.q?Math.round(stats.q/stats.all*100):0}%</b><span>pass rate</span></div></div>
 </section>
 
@@ -410,7 +432,7 @@ return <div className="app">
 <tr style={{position:"sticky",top:view==="all"?42:0,zIndex:6}}>{(view==="all"?completeColumns.map(c=>c.label):["RANK","STOCK","GRADE","SPOT","SELL","BUY","SELL IV","BUY IV","OTM","WIDTH","CREDIT","LOT","PROFIT/LOT","LOSS/LOT","BREAKEVEN","P:L"]).map((h,i)=><th key={h} className={view==="all"?`col-${completeColumns[i].group}`:""} style={{textAlign:(["SPOT","SELL","BUY","SELL IV","BUY IV","OTM","WIDTH","CREDIT","LOT","PROFIT/LOT","LOSS/LOT","BREAKEVEN","P:L","SCORE","SELL BID","SELL OFFER","BUY BID","BUY OFFER","OTM PTS","OTM%"].includes(h))?"right":(h==="GRADE"?"center":"left"),whiteSpace:"nowrap"}}>{h}</th>)}</tr>
 {view==="all"&&<tr className="columnFilterRow" style={{position:"sticky",top:0,zIndex:5}}>{completeColumns.map(c=><th key={c.key} className={`col-${c.group}`} style={{textAlign:"left"}}><input aria-label={`Filter ${c.label}`} value={completeFilters[c.key]||""} onChange={e=>{setCompleteFilters(x=>({...x,[c.key]:e.target.value}));setPage(1)}} placeholder="Filter…"/></th>)}</tr>}
 </thead>
-<tbody>{paged.map((r,i)=><tr className={"clickable scoreRow "+gradeClass(r.GRADE)} onClick={()=>openStrategy(r)} key={r.STOCK+"-"+r.SELL+"-"+r.BUY+"-"+i}>
+<tbody>{paged.map((r,i)=><tr className={"clickable scoreRow "+gradeClass(r.GRADE)} onMouseEnter={e=>setHoveredRow({row:r,x:e.clientX,y:e.clientY})} onMouseMove={e=>setHoveredRow(current=>current?{...current,x:e.clientX,y:e.clientY}:current)} onMouseLeave={()=>setHoveredRow(null)} onClick={()=>openStrategy(r)} key={r.STOCK+"-"+r.SELL+"-"+r.BUY+"-"+i}>
 {view==="all"?<> 
 <td className="stock col-identity">{r.STOCK}</td><td className="col-market" style={{textAlign:"right",fontVariantNumeric:"tabular-nums"}}>{plainNum(r.SPOT)}</td><td className="col-strikes" style={{textAlign:"right",fontVariantNumeric:"tabular-nums"}}>{integer(r.SELL)}</td><td className="col-strikes" style={{textAlign:"right",fontVariantNumeric:"tabular-nums"}}>{integer(r.BUY)}</td><td className="col-quotes" style={{textAlign:"right",fontVariantNumeric:"tabular-nums"}}>{plainNum(r.SELL_BID)}</td><td className="col-quotes" style={{textAlign:"right",fontVariantNumeric:"tabular-nums"}}>{plainNum(r.SELL_OFFER)}</td><td className="col-quotes" style={{textAlign:"right",fontVariantNumeric:"tabular-nums"}}>{plainNum(r.BUY_BID)}</td><td className="col-quotes" style={{textAlign:"right",fontVariantNumeric:"tabular-nums"}}>{plainNum(r.BUY_OFFER)}</td><td className="col-metrics" style={{textAlign:"right",fontVariantNumeric:"tabular-nums"}}>{r.SELL_IV>0?r.SELL_IV.toFixed(2)+"%":"—"}</td><td className="col-metrics" style={{textAlign:"right",fontVariantNumeric:"tabular-nums"}}>{r.BUY_IV>0?r.BUY_IV.toFixed(2)+"%":"—"}</td><td className="col-metrics" style={{textAlign:"right",fontVariantNumeric:"tabular-nums"}}>{r["OTM%"].toFixed(2)}%</td><td className="col-metrics" style={{textAlign:"right",fontVariantNumeric:"tabular-nums"}}>{r["OTM PTS"].toFixed(2)}</td><td className="col-metrics" style={{textAlign:"right",fontVariantNumeric:"tabular-nums"}}>{integer(r.WIDTH)}</td><td className="col-economics" style={{textAlign:"right",fontVariantNumeric:"tabular-nums"}}>{plainNum(r.CREDIT)}</td><td className="col-economics" style={{textAlign:"right",fontVariantNumeric:"tabular-nums"}}>{integer(r.LOT)}</td><td className="profit col-economics" style={{textAlign:"right",fontVariantNumeric:"tabular-nums"}}>{plainNum(r["PROFIT/LOT"])}</td><td className="loss col-risk" style={{textAlign:"right",fontVariantNumeric:"tabular-nums"}}>{plainNum(r["LOSS/LOT"])}</td><td className="col-risk" style={{textAlign:"right",fontVariantNumeric:"tabular-nums"}}>{plainNum(r.BREAKEVEN)}</td><td className="col-risk" style={{textAlign:"right",fontVariantNumeric:"tabular-nums"}}><b>1:{r["P:L"].toFixed(2)}</b></td><td className="col-dashboard" style={{textAlign:"center"}}>{r.GRADE?<Grade g={r.GRADE}/>:<span style={{opacity:.45}}>—</span>}</td><td className="col-dashboard" style={{textAlign:"right",fontVariantNumeric:"tabular-nums"}}><b>{r.SCORE}</b></td>
 </>:<><td><span className="rankBadge">{i+1}</span></td><td className="stock">{r.STOCK}</td><td style={{textAlign:"center"}}><Grade g={r.GRADE}/></td><td style={{textAlign:"right",fontVariantNumeric:"tabular-nums"}}>{plainNum(r.SPOT)}</td><td style={{textAlign:"right",fontVariantNumeric:"tabular-nums"}}>{integer(r.SELL)}</td><td style={{textAlign:"right",fontVariantNumeric:"tabular-nums"}}>{integer(r.BUY)}</td><td style={{textAlign:"right",fontVariantNumeric:"tabular-nums"}}>{r.SELL_IV>0?r.SELL_IV.toFixed(2)+"%":"—"}</td><td style={{textAlign:"right",fontVariantNumeric:"tabular-nums"}}>{r.BUY_IV>0?r.BUY_IV.toFixed(2)+"%":"—"}</td><td style={{textAlign:"right",fontVariantNumeric:"tabular-nums"}}>{r["OTM%"].toFixed(2)}%</td><td style={{textAlign:"right",fontVariantNumeric:"tabular-nums"}}>{integer(r.WIDTH)}</td><td style={{textAlign:"right",fontVariantNumeric:"tabular-nums"}}>{plainNum(r.CREDIT)}</td><td style={{textAlign:"right",fontVariantNumeric:"tabular-nums"}}>{integer(r.LOT)}</td><td className="profit" style={{textAlign:"right",fontVariantNumeric:"tabular-nums"}}>{plainNum(r["PROFIT/LOT"])}</td><td className="loss" style={{textAlign:"right",fontVariantNumeric:"tabular-nums"}}>{plainNum(r["LOSS/LOT"])}</td><td style={{textAlign:"right",fontVariantNumeric:"tabular-nums"}}>{plainNum(r.BREAKEVEN)}</td><td style={{textAlign:"right",fontVariantNumeric:"tabular-nums"}}><b>1:{r["P:L"].toFixed(2)}</b></td></>}
@@ -420,10 +442,10 @@ return <div className="app">
 
 <section className="charts">
 <Chart title="P:L distribution" sub={plSelection?`Selected ${plSelection.name} · ${selectedPLRows.length} matching strategies · click another slice`:"Click a P:L range to show matching stocks · green = stronger risk/reward · red = weaker risk/reward"}><ResponsiveContainer><PieChart><Pie data={plData} dataKey="count" nameKey="name" cx="50%" cy="46%" outerRadius={108} innerRadius={62} paddingAngle={3} label>{plData.map((x,i)=><Cell key={i} fill={plColors[i]} cursor={x.count>0?"pointer":"default"} onMouseDown={event=>event.preventDefault()} onClick={()=>handlePLSliceClick(i)} style={plSelection?.index===i?{filter:"brightness(.78)"}:undefined}/>)}</Pie><Tooltip/><Legend/></PieChart></ResponsiveContainer></Chart>
-<Chart wide title="Best profit by stock" sub="Highest profit/lot among qualified stocks · each bar is the best {strategyLabel} found for that stock" plotClassName="stockProfitPlot" toolbar={<div className="stockProfitToolbar"><div className="stockProfitFilters"><label>Stock<input type="search" value={stockNameFilter} onChange={e=>setStockNameFilter(e.target.value)} placeholder="Filter stock"/></label><label>Min profit / lot<input type="number" min="0" step="500" value={stockMinProfit} onChange={e=>setStockMinProfit(e.target.value)} placeholder="Any"/></label><button type="button" onClick={()=>{setStockNameFilter("");setStockMinProfit("")}}>Clear</button><span>{filteredStockData.length} of {stockData.length} stocks</span></div><div className="stockProfitLegend" aria-label="Profit per lot color legend">{STOCK_PROFIT_BANDS.map(band=><span key={band.min}><i style={{background:band.color}}/>{band.label}</span>)}</div></div>}><div className="stockProfitChart" style={{height:Math.max(350,filteredStockData.length*26)}}>{filteredStockData.length?<ResponsiveContainer><BarChart data={filteredStockData} layout="vertical" margin={{top:5,right:30,left:8,bottom:5}}><CartesianGrid strokeDasharray="3 3" stroke="#dbe4ef"/><XAxis type="number" tickFormatter={integer}/><YAxis type="category" dataKey="STOCK" width={135} interval={0} tick={<StockTick selectedStock={selectedProfitStock}/>} tickLine={false} axisLine={false}/><Tooltip cursor={{fill:"#eef7f6"}} content={({active,payload,label})=>{if(!active||!payload?.length)return null;const item=filteredStockData.find(x=>x.STOCK===label);const r=item?.row;if(!r)return null;return <div style={{background:"#fff",border:"1px solid #dbe4ef",borderRadius:10,padding:"10px 12px",boxShadow:"0 8px 20px #17243a18",minWidth:210}}><div style={{fontWeight:900,color:"#17243a",marginBottom:5}}>{r.STOCK}</div><div style={{fontSize:12}}>Profit / lot: <b style={{color:"#087f5b"}}>{money(r["PROFIT/LOT"])}</b></div><div style={{fontSize:11,color:"#61758e",marginTop:4}}>{strategyLabel}: SELL {integer(r.SELL)} {optionSide} / BUY {integer(r.BUY)} {optionSide}</div><div style={{fontSize:11,color:"#61758e",marginTop:3}}>Credit {money(r.CREDIT)} · Width {integer(r.WIDTH)}</div><div style={{fontSize:11,color:"#61758e",marginTop:3}}>OTM {r["OTM%"].toFixed(2)}% · OTM pts {r["OTM PTS"].toFixed(2)}</div><div style={{fontSize:11,color:"#61758e",marginTop:3}}>P:L 1:{r["P:L"].toFixed(2)} · Grade {r.GRADE} · Score {r.SCORE}</div><div style={{fontSize:10,color:"#8a9aab",marginTop:6}}>Lot {integer(r.LOT)} · Expiry {r.EXPIRY||"—"}</div></div>}}/><Bar dataKey="best" name="Profit / lot" radius={[0,7,7,0]} cursor="pointer" onMouseDown={event=>event.preventDefault()} onClick={entry=>{const item=entry?.payload||entry;const row=item?.row||item;if(!row?.STOCK)return;setSelectedProfitStock(row.STOCK);openStrategy(row)}}>
+<Chart wide title="Best profit by stock" sub="Highest profit/lot among qualified stocks · each bar is the best {strategyLabel} found for that stock" plotClassName="stockProfitPlot" toolbar={<div className="stockProfitToolbar"><div className="stockProfitFilters"><label>Stock<input type="search" value={stockNameFilter} onChange={e=>setStockNameFilter(e.target.value)} placeholder="Filter stock"/></label><label>Min profit / lot<input type="number" min="0" step="500" value={stockMinProfit} onChange={e=>setStockMinProfit(e.target.value)} placeholder="Any"/></label><label className="stockSortToggle"><input type="checkbox" checked={leastLossFirst} onChange={e=>setLeastLossFirst(e.target.checked)}/><span>Least loss first, then best profit</span></label><button type="button" onClick={()=>{setStockNameFilter("");setStockMinProfit("")}}>Clear</button><span>{filteredStockData.length} of {stockData.length} stocks</span></div><div className="stockProfitLegend" aria-label="Profit per lot color legend">{STOCK_PROFIT_BANDS.map(band=><span key={band.min}><i style={{background:band.color}}/>{band.label}</span>)}</div></div>}><div className="stockProfitChart" style={{height:Math.max(350,filteredStockData.length*26)}}>{filteredStockData.length?<ResponsiveContainer><BarChart data={filteredStockData} layout="vertical" margin={{top:5,right:30,left:8,bottom:5}}><CartesianGrid strokeDasharray="3 3" stroke="#dbe4ef"/><XAxis type="number" tickFormatter={integer}/><YAxis type="category" dataKey="STOCK" width={135} interval={0} tick={<StockTick selectedStock={selectedProfitStock}/>} tickLine={false} axisLine={false}/><Tooltip cursor={{fill:"#eef7f6"}} content={({active,payload,label})=>{if(!active||!payload?.length)return null;const item=filteredStockData.find(x=>x.STOCK===label);const r=item?.row;if(!r)return null;return <div style={{background:"#fff",border:"1px solid #dbe4ef",borderRadius:10,padding:"10px 12px",boxShadow:"0 8px 20px #17243a18",minWidth:210}}><div style={{fontWeight:900,color:"#17243a",marginBottom:5}}>{r.STOCK}</div><div style={{fontSize:12}}>Profit / lot: <b style={{color:"#087f5b"}}>{money(r["PROFIT/LOT"])}</b></div><div style={{fontSize:12,marginTop:3}}>Loss / lot: <b style={{color:"#b42318"}}>{money(r["LOSS/LOT"])}</b></div><div style={{fontSize:11,color:"#61758e",marginTop:4}}>{strategyLabel}: SELL {integer(r.SELL)} {optionSide} / BUY {integer(r.BUY)} {optionSide}</div><div style={{fontSize:11,color:"#61758e",marginTop:3}}>Credit {money(r.CREDIT)} · Width {integer(r.WIDTH)}</div><div style={{fontSize:11,color:"#61758e",marginTop:3}}>OTM {r["OTM%"].toFixed(2)}% · OTM pts {r["OTM PTS"].toFixed(2)}</div><div style={{fontSize:11,color:"#61758e",marginTop:3}}>P:L 1:{r["P:L"].toFixed(2)} · Grade {r.GRADE} · Score {r.SCORE}</div><div style={{fontSize:10,color:"#8a9aab",marginTop:6}}>Lot {integer(r.LOT)} · Expiry {r.EXPIRY||"—"}</div></div>}}/><Bar dataKey="best" name="Profit / lot" radius={[0,7,7,0]} cursor="pointer" onMouseDown={event=>event.preventDefault()} onClick={entry=>{const item=entry?.payload||entry;const row=item?.row||item;if(!row?.STOCK)return;setSelectedProfitStock(row.STOCK);openStrategy(row)}}>
 {filteredStockData.map((x,i)=><Cell key={i} cursor="pointer" fill={stockProfitColor(x.best)} style={x.STOCK===selectedProfitStock?{filter:"brightness(.78)"}:undefined}/>)}</Bar></BarChart></ResponsiveContainer>:<div className="stockProfitEmpty">No stocks match these filters.</div>}</div></Chart>
 <Chart title="Spread width" sub="Green → amber → red as width/risk increases"><ResponsiveContainer><BarChart data={widthData}><CartesianGrid strokeDasharray="3 3" stroke="#dbe4ef"/><XAxis dataKey="name"/><YAxis allowDecimals={false}/><Tooltip/><Bar dataKey="count" name="Strategies" radius={[7,7,2,2]}>{widthData.map((_,i)=><Cell key={i} cursor="pointer" onMouseDown={event=>event.preventDefault()} onClick={()=>{setPlSelection(null);setSelectedWidthBand(index=>index===i?-1:i)}} fill={["#22c55e","#f59e0b","#3b82f6","#ef4444","#991b1b"][i]} style={selectedWidthBand===i?{filter:"brightness(.78)"}:undefined}/>)}</Bar></BarChart></ResponsiveContainer></Chart>
-<Chart wide title="OTM vs profit" sub="Each dot is a qualified strategy · select a point to open its full What-If details"><ResponsiveContainer><ScatterChart margin={{top:15,right:15,bottom:5,left:10}}><CartesianGrid stroke="#dbe4ef"/><XAxis type="number" dataKey="OTM%" name="OTM" unit="%"/><YAxis type="number" dataKey="PROFIT/LOT" name="Profit / lot" tickFormatter={integer}/><ZAxis range={[50,95]}/><Tooltip cursor={{stroke:"#64748b",strokeDasharray:"4 4"}} content={({active,payload})=>{const r=payload?.[0]?.payload;if(!active||!r)return null;return <div style={{background:"#fff",border:"1px solid #dbe4ef",borderRadius:10,padding:"10px 12px",boxShadow:"0 8px 20px #17243a18",minWidth:220}}><div style={{fontWeight:900,color:"#17243a",marginBottom:5}}>{r.STOCK}</div><div style={{fontSize:12}}>Profit / lot: <b style={{color:"#087f5b"}}>{money(r["PROFIT/LOT"])}</b></div><div style={{fontSize:11,color:"#61758e",marginTop:4}}>{strategyLabel}: SELL {integer(r.SELL)} {optionSide} / BUY {integer(r.BUY)} {optionSide}</div><div style={{fontSize:11,color:"#61758e",marginTop:3}}>Credit {money(r.CREDIT)} · Width {integer(r.WIDTH)}</div><div style={{fontSize:11,color:"#61758e",marginTop:3}}>OTM {r["OTM%"].toFixed(2)}% · OTM pts {r["OTM PTS"].toFixed(2)}</div><div style={{fontSize:11,color:"#61758e",marginTop:3}}>P:L 1:{r["P:L"].toFixed(2)} · Grade {r.GRADE} · Score {r.SCORE}</div><div style={{fontSize:10,color:"#8a9aab",marginTop:6}}>Lot {integer(r.LOT)} · Expiry {r.EXPIRY||"—"}</div></div>}}/><ReferenceLine x={applied.minOtm} stroke="#f59e0b" strokeDasharray="5 5"/><ReferenceLine x={applied.maxOtm} stroke="#ef4444" strokeDasharray="5 5"/>{["A+","A","B","C","D"].map(g=><Scatter key={g} name={g} data={qualified.filter(r=>r.GRADE===g)} fill={g==="A+"?"#16a34a":g==="A"?"#0f766e":g==="B"?"#2563eb":g==="C"?"#f59e0b":"#ef4444"} cursor="pointer" onClick={entry=>openStrategy(entry?.payload||entry)}/>)}</ScatterChart></ResponsiveContainer></Chart>
+<Chart wide title="OTM vs profit" sub="Each dot is a qualified strategy · select a point to open its full What-If details"><ResponsiveContainer><ScatterChart margin={{top:15,right:15,bottom:5,left:10}}><CartesianGrid stroke="#dbe4ef"/><XAxis type="number" dataKey="OTM%" name="OTM" unit="%"/><YAxis type="number" dataKey="PROFIT/LOT" name="Profit / lot" tickFormatter={integer}/><ZAxis range={[50,95]}/><Tooltip cursor={{stroke:"#64748b",strokeDasharray:"4 4"}} content={({active,payload})=>{const r=payload?.[0]?.payload;if(!active||!r)return null;return <div style={{background:"#fff",border:"1px solid #dbe4ef",borderRadius:10,padding:"10px 12px",boxShadow:"0 8px 20px #17243a18",minWidth:220}}><div style={{fontWeight:900,color:"#17243a",marginBottom:5}}>{r.STOCK}</div><div style={{fontSize:12}}>Profit / lot: <b style={{color:"#087f5b"}}>{money(r["PROFIT/LOT"])}</b></div><div style={{fontSize:12,marginTop:3}}>Loss / lot: <b style={{color:"#b42318"}}>{money(r["LOSS/LOT"])}</b></div><div style={{fontSize:11,color:"#61758e",marginTop:4}}>{strategyLabel}: SELL {integer(r.SELL)} {optionSide} / BUY {integer(r.BUY)} {optionSide}</div><div style={{fontSize:11,color:"#61758e",marginTop:3}}>Credit {money(r.CREDIT)} · Width {integer(r.WIDTH)}</div><div style={{fontSize:11,color:"#61758e",marginTop:3}}>OTM {r["OTM%"].toFixed(2)}% · OTM pts {r["OTM PTS"].toFixed(2)}</div><div style={{fontSize:11,color:"#61758e",marginTop:3}}>P:L 1:{r["P:L"].toFixed(2)} · Grade {r.GRADE} · Score {r.SCORE}</div><div style={{fontSize:10,color:"#8a9aab",marginTop:6}}>Lot {integer(r.LOT)} · Expiry {r.EXPIRY||"—"}</div></div>}}/><ReferenceLine x={applied.minOtm} stroke="#f59e0b" strokeDasharray="5 5"/><ReferenceLine x={applied.maxOtm} stroke="#ef4444" strokeDasharray="5 5"/>{["A+","A","B","C","D"].map(g=><Scatter key={g} name={g} data={qualified.filter(r=>r.GRADE===g)} fill={g==="A+"?"#16a34a":g==="A"?"#0f766e":g==="B"?"#2563eb":g==="C"?"#f59e0b":"#ef4444"} cursor="pointer" onClick={entry=>openStrategy(entry?.payload||entry)}/>)}</ScatterChart></ResponsiveContainer></Chart>
 </section>
 {(plSelection||selectedWidthBand>=0)&&<section className="panel chartBreakdown" style={{marginTop:16}}>
   <div className="tabs">
@@ -440,6 +462,7 @@ return <div className="app">
 </section>}
 </>}
 
+{hoveredRow&&<HoverCard row={hoveredRow.row} x={hoveredRow.x} y={hoveredRow.y}/>} 
 {selected&&scenario&&calc&&<div className="overlay" onClick={()=>setSelected(null)}><aside className="drawer" onClick={e=>e.stopPropagation()}>
   <div className="drawerTop"><div><span className="pill dark">LIVE {isCall?"BEAR CALL":"BULL PUT"} SCENARIO</span><h2>{selected.STOCK}</h2><p>Scanner rank #{selected.RK} · dashboard score {selected.SCORE}{selected.EXPIRY&&" · "+selected.EXPIRY}</p></div><button className="close" onClick={()=>setSelected(null)}>×</button></div>
   <div className="gradeBig"><Grade g={selected.GRADE}/><strong>{selected.SCORE}</strong><span>Opportunity score</span></div>
@@ -472,6 +495,8 @@ return <div className="app">
 function Metric({title,value,sub,tone=""}){return <div className={"metric "+tone}><small>{title}</small><strong>{value}</strong><em>{sub}</em></div>}
 function Grade({g}){return <span className={"grade g"+gradeClass(g)}>{g}</span>}
 function D({k,v}){return <div className="d"><small>{k}</small><b>{v}</b></div>}
+function RowTooltip({row}){return <span className="rowTooltipTrigger">{row.STOCK}<span className="rowTooltipCard"><strong>{row.STOCK}</strong><span>Profit / lot: <b className="tooltipProfit">{money(row["PROFIT/LOT"])}</b></span><span>Loss / lot: <b className="tooltipLoss">{money(row["LOSS/LOT"])}</b></span><span className="tooltipMuted">{row.STRATEGY?.replace("_"," ")}: SELL {integer(row.SELL)} {row.OPTION_TYPE} / BUY {integer(row.BUY)} {row.OPTION_TYPE}</span><span className="tooltipMuted">Credit {money(row.CREDIT)} · Width {integer(row.WIDTH)}</span><span className="tooltipMuted">OTM {row["OTM%"].toFixed(2)}% · OTM pts {row["OTM PTS"].toFixed(2)}</span><span className="tooltipMuted">P:L 1:{row["P:L"].toFixed(2)} · Grade {row.GRADE} · Score {row.SCORE}</span><span className="tooltipFine">Lot {integer(row.LOT)} · Expiry {row.EXPIRY||"—"}</span></span></span>}
+function HoverCard({row,x,y}){return <div className="hoverCard" style={{left:Math.min(x+12,window.innerWidth-325),top:Math.min(y+12,window.innerHeight-190)}}><strong>{row.STOCK}</strong><span>Profit / lot: <b className="tooltipProfit">{money(row["PROFIT/LOT"])}</b></span><span>Loss / lot: <b className="tooltipLoss">{money(row["LOSS/LOT"])}</b></span><span className="tooltipMuted">{row.STRATEGY?.replace("_"," ")}: SELL {integer(row.SELL)} {row.OPTION_TYPE} / BUY {integer(row.BUY)} {row.OPTION_TYPE}</span><span className="tooltipMuted">Credit {money(row.CREDIT)} · Width {integer(row.WIDTH)}</span><span className="tooltipMuted">OTM {row["OTM%"].toFixed(2)}% · OTM pts {row["OTM PTS"].toFixed(2)}</span><span className="tooltipMuted">P:L 1:{row["P:L"].toFixed(2)} · Grade {row.GRADE} · Score {row.SCORE}</span><span className="tooltipFine">Lot {integer(row.LOT)} · Expiry {row.EXPIRY||"—"}</span></div>}
 function StockTick({x,y,payload,selectedStock}){const isSelected=payload.value===selectedStock;return <g transform={`translate(${x},${y})`}><text x={-8} y={0} dy="4" textAnchor="end" fontSize="9" fontWeight={isSelected?900:400} fill={isSelected?"#253348":"#61758e"} style={{fontFamily:"inherit",whiteSpace:"nowrap"}}>{payload.value}</text></g>}
 function Chart({title,sub,wide,toolbar,plotClassName="",children}){return <div className={"chart "+(wide?"wide":"")}><div className="head"><h2>{title}</h2><p>{sub}</p>{toolbar}</div><div className={"plot "+plotClassName}>{children}</div></div>}
 createRoot(document.getElementById("root")).render(<App/>);

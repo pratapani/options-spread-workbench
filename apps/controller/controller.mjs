@@ -357,11 +357,14 @@ async function waitForSsh(host, user, key) {
       await run('ssh', [
         '-o', 'ConnectTimeout=5',
         '-o', 'ConnectionAttempts=1',
+        '-o', 'BatchMode=yes',
+        '-o', 'ServerAliveInterval=5',
+        '-o', 'ServerAliveCountMax=1',
         '-o', 'StrictHostKeyChecking=accept-new',
         '-i', key,
         `${user}@${host}`,
         'echo BPS_SSH_OK'
-      ]);
+      ], {timeoutMs: 10000});
 
       log('✓ SSH connection');
       return;
@@ -389,17 +392,6 @@ async function updateRemoteSessionToken(host, user, key, remoteDir, token) {
   try {
     log('Uploading fresh Breeze session token to EC2...');
 
-    await run('scp', [
-      '-q',
-      '-o', 'ConnectTimeout=12',
-      '-o', 'ConnectionAttempts=1',
-      '-o', 'BatchMode=yes',
-      '-o', 'StrictHostKeyChecking=accept-new',
-      '-i', key,
-      tokenFile,
-      `${user}@${host}:${remoteToken}`
-    ], {timeoutMs: 30000});
-
     const updateEnvCmd =
       `cd ${remoteDir} && ` +
       `source .venv/bin/activate && ` +
@@ -409,19 +401,48 @@ async function updateRemoteSessionToken(host, user, key, remoteDir, token) {
       `lines=p.read_text(encoding='utf-8').splitlines() if p.exists() else []; ` +
       `lines=[x for x in lines if not x.startswith('BREEZE_SESSION_TOKEN=')]; ` +
       `lines.append('BREEZE_SESSION_TOKEN='+t); ` +
-      `p.write_text('\\\\n'.join(lines)+'\\\\n',encoding='utf-8')" && ` +
+      `p.write_text('\\n'.join(lines)+'\\n',encoding='utf-8')" && ` +
       `rm -f ${remoteToken} && ` +
       `grep -q '^BREEZE_SESSION_TOKEN=' .env`;
 
-    await run('ssh', [
-      '-o', 'ConnectTimeout=12',
-      '-o', 'ConnectionAttempts=1',
-      '-o', 'BatchMode=yes',
-      '-o', 'StrictHostKeyChecking=accept-new',
-      '-i', key,
-      `${user}@${host}`,
-      updateEnvCmd
-    ], {timeoutMs: 30000});
+    let lastError;
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        await run('scp', [
+          '-q',
+          '-o', 'ConnectTimeout=12',
+          '-o', 'ConnectionAttempts=1',
+          '-o', 'ServerAliveInterval=5',
+          '-o', 'ServerAliveCountMax=3',
+          '-o', 'BatchMode=yes',
+          '-o', 'StrictHostKeyChecking=accept-new',
+          '-i', key,
+          tokenFile,
+          `${user}@${host}:${remoteToken}`
+        ], {timeoutMs: 30000});
+
+        await run('ssh', [
+          '-o', 'ConnectTimeout=12',
+          '-o', 'ConnectionAttempts=1',
+          '-o', 'ServerAliveInterval=5',
+          '-o', 'ServerAliveCountMax=3',
+          '-o', 'BatchMode=yes',
+          '-o', 'StrictHostKeyChecking=accept-new',
+          '-i', key,
+          `${user}@${host}`,
+          updateEnvCmd
+        ], {timeoutMs: 30000});
+        lastError = null;
+        break;
+      } catch (error) {
+        lastError = error;
+        if (attempt < 2) {
+          log(`Session token upload interrupted (${attempt}/2) — reconnecting in 3s...`);
+          await new Promise(resolve => setTimeout(resolve, 3000));
+        }
+      }
+    }
+    if (lastError) throw lastError;
 
     log('✓ Session token updated in EC2 .env');
   } finally {
@@ -433,8 +454,8 @@ async function stopEc2(instanceId) {
   const aws = awsCliPath();
 
   state.status = 'ec2';
-  state.message = 'Stopping EC2 instance after successful scan';
-  log(`Stopping EC2 instance ${instanceId} after CSV was copied to Windows...`);
+  state.message = 'Stopping EC2 instance';
+  log(`Stopping EC2 instance ${instanceId}...`);
 
   await run(aws, [
     'ec2', 'stop-instances',
@@ -480,6 +501,8 @@ async function performScan(cfg, onInstanceStarted) {
     max_profit_to_loss: Number(cfg.maxPL),
     min_oi: Number(cfg.minOI),
     min_volume: Number(cfg.minVolume),
+    min_delta: Number(cfg.minDelta ?? 0.05),
+    max_delta: Number(cfg.maxDelta ?? 0.10),
     expiry: formatExpiry(cfg.expiry)
   };
 

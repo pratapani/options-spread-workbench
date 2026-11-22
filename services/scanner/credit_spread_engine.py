@@ -53,6 +53,31 @@ def black_scholes_call_price(spot, strike, time_to_expiry, volatility, risk_free
     return _bs_price(spot, strike, time_to_expiry, volatility, "CALL", risk_free_rate, dividend_yield)
 
 
+def black_scholes_delta(spot, strike, time_to_expiry, volatility, option_type,
+                        risk_free_rate=RISK_FREE_RATE, dividend_yield=DIVIDEND_YIELD):
+    """Return theoretical European delta, or 0 when inputs cannot price it."""
+    if spot <= 0 or strike <= 0 or time_to_expiry <= 0 or volatility <= 0:
+        return 0.0
+    sqrt_t = math.sqrt(time_to_expiry)
+    d1 = (math.log(spot / strike) +
+          (risk_free_rate - dividend_yield + 0.5 * volatility ** 2) * time_to_expiry) / (volatility * sqrt_t)
+    discounted_spot = math.exp(-dividend_yield * time_to_expiry)
+    if option_type.upper() == "CALL":
+        return discounted_spot * normal_cdf(d1)
+    return discounted_spot * (normal_cdf(d1) - 1.0)
+
+
+def calculate_delta(spot, strike, expiry, volatility_percent, option_type):
+    try:
+        volatility = float(volatility_percent) / 100.0
+    except (TypeError, ValueError):
+        return 0.0
+    return black_scholes_delta(
+        float(spot), float(strike), calculate_time_to_expiry(expiry),
+        volatility, option_type
+    )
+
+
 def calculate_time_to_expiry(expiry):
     try:
         text = str(expiry).strip()
@@ -147,6 +172,8 @@ def calculate_credit_spread(short_leg: Option, long_leg: Option, lot_size: int, 
     if expiry:
         short_leg.bid_iv = calculate_iv(short_leg.bid, spot, short_leg.strike, expiry, option_type)
         long_leg.offer_iv = calculate_iv(long_leg.offer, spot, long_leg.strike, expiry, option_type)
+    sell_delta = calculate_delta(spot, short_leg.strike, expiry, short_leg.bid_iv, option_type) if expiry else 0.0
+    buy_delta = calculate_delta(spot, long_leg.strike, expiry, long_leg.offer_iv, option_type) if expiry else 0.0
     return {
         "option_type": option_type,
         "direction": "BULLISH" if option_type == "PUT" else "BEARISH",
@@ -160,6 +187,7 @@ def calculate_credit_spread(short_leg: Option, long_leg: Option, lot_size: int, 
         "sell_volume": short_leg.volume,
         "sell_ltt": short_leg.ltt,
         "sell_iv": short_leg.bid_iv,
+        "sell_delta": sell_delta,
         "buy_bid": long_leg.bid,
         "buy_offer": long_leg.offer,
         "buy_bid_qty": long_leg.bid_qty,
@@ -168,6 +196,7 @@ def calculate_credit_spread(short_leg: Option, long_leg: Option, lot_size: int, 
         "buy_volume": long_leg.volume,
         "buy_ltt": long_leg.ltt,
         "buy_iv": long_leg.offer_iv,
+        "buy_delta": buy_delta,
         "width": width,
         "execution_sell_price": short_leg.bid,
         "execution_buy_price": long_leg.offer,
@@ -185,7 +214,8 @@ def calculate_credit_spread(short_leg: Option, long_leg: Option, lot_size: int, 
 
 def scan_credit_spread(options: List[Option], lot_size=1, spot=0, option_type="PUT", expiry=None,
                        min_otm_percent=3.0, max_otm_percent=8.0, max_spread_width=200,
-                       min_profit_to_loss=3.0, max_profit_to_loss=5.0, min_oi=100000, min_volume=100000):
+                       min_profit_to_loss=3.0, max_profit_to_loss=5.0, min_oi=100000, min_volume=100000,
+                       min_delta=0.05, max_delta=0.10):
     option_type = option_type.upper()
     if spot <= 0 or option_type not in {"PUT", "CALL"}:
         return []
@@ -204,6 +234,10 @@ def scan_credit_spread(options: List[Option], lot_size=1, spot=0, option_type="P
         otm_percent = otm_points / spot * 100.0
         if otm_percent < min_otm_percent or (max_otm_percent is not None and otm_percent > max_otm_percent):
             continue
+        if expiry:
+            short_delta = abs(calculate_delta(spot, short_leg.strike, expiry, short_leg.bid_iv, option_type))
+            if short_delta < min_delta or (max_delta is not None and short_delta > max_delta):
+                continue
         for long_leg in options:
             if long_leg.oi < min_oi or long_leg.volume < min_volume:
                 continue
@@ -232,6 +266,8 @@ def calculate_bps(short_put, long_put, lot_size, spot, expiry=None):
 
 
 def scan_bps(puts, lot_size=1, spot=0, expiry=None, min_otm_percent=3.0, max_otm_percent=8.0,
-             max_spread_width=200, min_profit_to_loss=3.0, max_profit_to_loss=5.0, min_oi=100000, min_volume=100000):
+             max_spread_width=200, min_profit_to_loss=3.0, max_profit_to_loss=5.0, min_oi=100000, min_volume=100000,
+             min_delta=0.05, max_delta=0.10):
     return scan_credit_spread(puts, lot_size, spot, "PUT", expiry, min_otm_percent, max_otm_percent,
-                              max_spread_width, min_profit_to_loss, max_profit_to_loss, min_oi, min_volume)
+                              max_spread_width, min_profit_to_loss, max_profit_to_loss, min_oi, min_volume,
+                              min_delta, max_delta)

@@ -1,4 +1,11 @@
 $projectRoot = Split-Path -Parent $PSScriptRoot
+$localHostName = 'options-opportunities.ai'
+$hostsPath = Join-Path $env:SystemRoot 'System32\drivers\etc\hosts'
+$localHostMapping = Select-String -Path $hostsPath -Pattern "^\s*127\.0\.0\.1\s+$localHostName(?:\s|$)" -ErrorAction SilentlyContinue
+if (-not $localHostMapping) {
+    throw "Add '127.0.0.1 $localHostName' to $hostsPath using an Administrator PowerShell, then run npm.cmd start again."
+}
+
 $ensureInstanceScript = Join-Path $PSScriptRoot 'ensure-ec2-instance.ps1'
 
 $instanceOutput = & powershell.exe -ExecutionPolicy Bypass -File $ensureInstanceScript
@@ -12,7 +19,16 @@ $ensureSshScript = Join-Path $PSScriptRoot 'ensure-ssh-access.ps1'
 & powershell.exe -ExecutionPolicy Bypass -File $ensureSshScript
 if ($LASTEXITCODE -ne 0) { throw 'SSH access check failed; UI startup stopped.' }
 
-$controllerRunning = Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort 8787 -State Listen -ErrorAction SilentlyContinue
+function Test-ControllerRunning {
+    try {
+        $response = Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:8787/api/status' -TimeoutSec 2
+        return $response.StatusCode -eq 200
+    } catch {
+        return $false
+    }
+}
+
+$controllerRunning = Test-ControllerRunning
 
 if (-not $controllerRunning) {
     Start-Process powershell.exe -ArgumentList @(
@@ -21,12 +37,12 @@ if (-not $controllerRunning) {
         '-Command', "Set-Location '$projectRoot'; npm.cmd run controller"
     ) -WorkingDirectory $projectRoot
 
-    for ($attempt = 0; $attempt -lt 30; $attempt++) {
+    for ($attempt = 0; $attempt -lt 120; $attempt++) {
         Start-Sleep -Milliseconds 250
-        $controllerRunning = Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort 8787 -State Listen -ErrorAction SilentlyContinue
+        $controllerRunning = Test-ControllerRunning
         if ($controllerRunning) { break }
     }
     if (-not $controllerRunning) { throw 'Controller did not start on port 8787.' }
 }
 
-npm.cmd run dev --prefix apps/web -- --open
+npm.cmd run dev --prefix apps/web -- --host $localHostName --open
