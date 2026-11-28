@@ -454,8 +454,8 @@ async function stopEc2(instanceId) {
   const aws = awsCliPath();
 
   state.status = 'ec2';
-  state.message = 'Stopping EC2 instance';
-  log(`Stopping EC2 instance ${instanceId}...`);
+  state.message = 'Stopping EC2 instance after successful scan';
+  log(`Stopping EC2 instance ${instanceId} after CSV was copied to Windows...`);
 
   await run(aws, [
     'ec2', 'stop-instances',

@@ -1,0 +1,654 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111827">
+  <title>Opportunity Tracker</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #101522;
+      color: #e8edf7;
+      font-synthesis: none;
+      --panel: #1b2334;
+      --panel-raised: #222c40;
+      --line: #354159;
+      --muted: #9aa8bf;
+      --blue: #60a5fa;
+      --green: #4ade80;
+    }
+
+    * { box-sizing: border-box; }
+    body { margin: 0; min-width: 320px; background: #101522; }
+    button, input, select { font: inherit; }
+    button { color: inherit; cursor: pointer; }
+    .topbar {
+      position: sticky; top: 0; z-index: 5; display: flex; align-items: center;
+      justify-content: space-between; gap: 16px; min-height: 58px; padding: 10px 22px;
+      border-bottom: 1px solid var(--line); background: #151c2b;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 800; }
+    .brand-mark { display: grid; width: 28px; height: 28px; place-items: center; border-radius: 8px; background: #263d62; color: #93c5fd; }
+    .brand small { color: var(--muted); font-size: 11px; font-weight: 600; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .button {
+      min-height: 34px; padding: 7px 12px; border: 1px solid #46536b; border-radius: 7px;
+      background: #252f43; font-size: 12px; font-weight: 700;
+    }
+    .button:hover { border-color: #7aa8e8; background: #2b3a54; }
+    .button.primary { border-color: #3b82f6; background: #2563eb; }
+    .button.primary:hover { background: #1d4ed8; }
+    #fileInput { display: none; }
+    .status { max-width: 310px; overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+
+    .layout { display: grid; grid-template-columns: 248px minmax(0, 1fr); gap: 14px; max-width: 1800px; margin: 0 auto; padding: 16px; }
+    .filters {
+      position: sticky; top: 72px; align-self: start; max-height: calc(100vh - 88px); overflow: auto;
+      padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel);
+      scrollbar-color: #52617b #1b2334;
+    }
+    .filters h2 { margin: 0 0 14px; font-size: 13px; letter-spacing: .06em; }
+    .filter-field { display: grid; gap: 6px; margin: 0 0 14px; }
+    .filter-field > span, .filter-caption { color: #c3cee0; font-size: 11px; font-weight: 700; }
+    .filter-field input, .filter-field select {
+      width: 100%; min-width: 0; height: 34px; padding: 7px 9px; border: 1px solid #414e65;
+      border-radius: 6px; outline: none; background: #283248; color: #eff4fc; font-size: 12px;
+    }
+    .filter-field input:focus, .filter-field select:focus { border-color: var(--blue); }
+    .filter-field select[multiple] { height: 116px; padding: 5px; }
+    .filter-field select[multiple] option { padding: 3px 5px; }
+    .filter-hint { margin-top: -10px; color: var(--muted); font-size: 10px; line-height: 1.4; }
+    .filter-actions { display: flex; gap: 8px; }
+    .filter-actions .button { flex: 1; }
+    .main { min-width: 0; }
+    .metrics { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+    .metric { min-width: 0; padding: 13px 15px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); }
+    .metric-label { margin-bottom: 8px; color: #aab8cf; font-size: 10px; font-weight: 800; letter-spacing: .045em; }
+    .metric-value { overflow: hidden; font-size: clamp(17px, 2vw, 23px); font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
+    .metric-value.green { color: var(--green); }
+    .charts { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+    .chart-card, .table-card { min-width: 0; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); }
+    .chart-card { padding: 12px; }
+    .chart-card h2, .table-heading { margin: 0; color: #dce5f3; font-size: 11px; font-weight: 800; letter-spacing: .04em; }
+    .chart-card canvas { display: block; width: 100%; height: 210px; margin-top: 7px; }
+    .chart-card canvas.interactive { cursor: pointer; }
+    .chart-card.small { grid-column: span 1; }
+    .chart-card.small canvas { height: 190px; }
+    .table-card { overflow: hidden; }
+    .table-heading { display: flex; justify-content: space-between; gap: 12px; padding: 13px 14px; border-bottom: 1px solid var(--line); }
+    .table-heading span:last-child { color: var(--muted); font-weight: 600; }
+    .table-scroll { max-height: 62vh; min-height: 250px; overflow: auto; }
+    table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 11px; white-space: nowrap; }
+    thead { position: sticky; top: 0; z-index: 2; background: #273149; }
+    th, td { padding: 8px 9px; border-bottom: 1px solid #303b50; text-align: right; }
+    th { color: #c9d5e8; font-size: 9px; font-weight: 800; letter-spacing: .035em; }
+    th:first-child, td:first-child { padding-left: 13px; }
+    th.sortable { cursor: pointer; }
+    th.sortable:hover { color: white; }
+    tbody tr:nth-child(even) { background: #202a3d; }
+    tbody tr:hover { background: #2d3b55; }
+    td.stock { color: #93c5fd; font-weight: 750; text-align: left; }
+    td.profit { color: #8be2a5; }
+    td.loss { color: #f0a2a2; }
+    td.ratio-good { color: #4ade80; font-weight: 800; }
+    td.ratio-medium { color: #fbbf24; font-weight: 800; }
+    td.ratio-poor { color: #f87171; font-weight: 800; }
+    .details-dialog { width: min(1120px, calc(100vw - 28px)); max-width: none; max-height: 88vh; padding: 0; border: 1px solid #46536b; border-radius: 12px; background: var(--panel); color: #e8edf7; box-shadow: 0 24px 80px #000b; }
+    .details-dialog::backdrop { background: #070b13c9; }
+    .details-header { position: sticky; top: 0; z-index: 1; display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+    .details-header h2 { margin: 0 0 5px; font-size: 16px; }
+    .details-header p { margin: 0; color: var(--muted); font-size: 11px; }
+    .details-content { max-height: calc(88vh - 78px); overflow: auto; }
+    .details-content table { min-width: 1000px; }
+    .empty { display: grid; min-height: 62vh; place-items: center; padding: 28px; border: 1px dashed #46536b; border-radius: 10px; color: var(--muted); text-align: center; }
+    .empty strong { display: block; margin-bottom: 7px; color: #e8edf7; font-size: 18px; }
+    .empty p { margin: 0; font-size: 13px; }
+    .toast { position: fixed; right: 18px; bottom: 18px; z-index: 8; max-width: min(440px, calc(100vw - 36px)); padding: 11px 14px; border: 1px solid #53617b; border-radius: 8px; background: #222c40; box-shadow: 0 8px 30px #0007; font-size: 12px; }
+    .toast.error { border-color: #b45353; color: #fecaca; }
+
+    @media (max-width: 1050px) {
+      .layout { grid-template-columns: 220px minmax(0, 1fr); padding: 10px; }
+      .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .charts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 700px) {
+      .topbar { position: static; align-items: flex-start; flex-direction: column; padding: 12px; }
+      .actions { width: 100%; }
+      .status { max-width: 100%; }
+      .layout { display: flex; flex-direction: column; }
+      .filters { position: static; max-height: none; width: 100%; }
+      .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .charts { grid-template-columns: 1fr; }
+      .chart-card.small { grid-column: auto; }
+      .table-scroll { max-height: 58vh; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <div class="brand"><span class="brand-mark">↗</span> Opportunity Tracker <small>Put Credit Spread Scanner</small></div>
+    </div>
+    <div class="actions">
+      <label class="button primary" for="fileInput">Upload CSV</label>
+      <input id="fileInput" type="file" accept=".csv,text/csv">
+      <button class="button" id="latestButton" type="button">↻ Latest Scan</button>
+      <button class="button" id="sampleButton" type="button">Load Sample</button>
+      <button class="button" id="resetButton" type="button">Reset Filters</button>
+      <span class="status" id="status" role="status">Load a CSV to explore opportunities.</span>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="filters" aria-label="Opportunity filters">
+      <h2>FILTERS</h2>
+      <label class="filter-field"><span>Stock</span><select id="stockFilter" multiple aria-label="Filter stocks"></select></label>
+      <div class="filter-hint">Select one or more stocks. Use Ctrl/Cmd-click to select multiple.</div>
+      <label class="filter-field" style="margin-top:14px"><span>Expiry</span><select id="expiryFilter" aria-label="Filter expiry"><option value="">All expiries</option></select></label>
+      <label class="filter-field"><span>Search Stock</span><input id="searchFilter" type="search" placeholder="e.g. ATHENE"></label>
+      <label class="filter-field"><span>P:L Ratio (min)</span><input id="plMin" type="number" step="0.1" placeholder="e.g. 2"></label>
+      <label class="filter-field"><span>P:L Ratio (max)</span><input id="plMax" type="number" step="0.1" placeholder="e.g. 3.5"></label>
+      <label class="filter-field"><span>OTM % (min)</span><input id="otmMin" type="number" step="0.1" placeholder="e.g. 2"></label>
+      <label class="filter-field"><span>OTM % (max)</span><input id="otmMax" type="number" step="0.1" placeholder="e.g. 5"></label>
+      <label class="filter-field"><span>Credit (min)</span><input id="creditMin" type="number" step="0.1" placeholder="Any"></label>
+      <label class="filter-field"><span>Credit (max)</span><input id="creditMax" type="number" step="0.1" placeholder="Any"></label>
+      <div class="filter-actions"><button class="button" id="selectAllStocks" type="button">All stocks</button><button class="button" id="clearStocks" type="button">Clear stocks</button></div>
+    </aside>
+
+    <main class="main">
+      <section class="metrics" aria-label="Opportunity summary">
+        <article class="metric"><div class="metric-label">OPPORTUNITIES</div><div class="metric-value" id="metricCount">0</div></article>
+        <article class="metric"><div class="metric-label">AVG P:L</div><div class="metric-value" id="metricPL">—</div></article>
+        <article class="metric"><div class="metric-label">AVG CREDIT</div><div class="metric-value" id="metricCredit">—</div></article>
+        <article class="metric"><div class="metric-label">AVG OTM %</div><div class="metric-value" id="metricOtm">—</div></article>
+        <article class="metric"><div class="metric-label">TOTAL PROFIT POTENTIAL</div><div class="metric-value green" id="metricProfit">—</div></article>
+      </section>
+
+      <section class="charts" aria-label="Opportunity charts">
+        <article class="chart-card"><h2>OPPORTUNITIES BY STOCK</h2><canvas id="stockChart" aria-label="Bar chart showing opportunities by stock"></canvas></article>
+        <article class="chart-card"><h2>P:L RATIO BY ROW</h2><canvas id="ratioChart" aria-label="Bar chart showing profit to loss ratio by row"></canvas></article>
+        <article class="chart-card"><h2>CREDIT VS LOSS / LOT</h2><canvas id="scatterChart" aria-label="Scatter plot of credit versus loss per lot"></canvas></article>
+        <article class="chart-card small"><h2>OTM % DISTRIBUTION</h2><canvas id="otmChart" aria-label="Bar chart showing OTM distribution"></canvas></article>
+      </section>
+
+      <section class="table-card">
+        <div class="table-heading"><span>Opportunities</span><span id="tableCount">0 rows</span></div>
+        <div class="table-scroll">
+          <table>
+            <thead><tr id="tableHeader"></tr></thead>
+            <tbody id="tableBody"></tbody>
+          </table>
+        </div>
+      </section>
+      <section class="empty" id="emptyState"><div><strong>Upload a CSV to get started</strong><p>Your file is analyzed locally in this browser.</p></div></section>
+    </main>
+  </div>
+  <div id="toast" class="toast" hidden></div>
+  <dialog class="details-dialog" id="detailsDialog" aria-labelledby="detailsTitle">
+    <div class="details-header">
+      <div><h2 id="detailsTitle">Chart details</h2><p id="detailsSummary"></p></div>
+      <button class="button" id="closeDetails" type="button" aria-label="Close chart details">Close</button>
+    </div>
+    <div class="details-content">
+      <table>
+        <thead><tr id="detailsHeader"></tr></thead>
+        <tbody id="detailsBody"></tbody>
+      </table>
+    </div>
+  </dialog>
+
+  <script>
+    (() => {
+      "use strict";
+      const $ = (selector) => document.querySelector(selector);
+      const columns = [
+        ["RK", "RK"], ["STOCK", "STOCK"], ["EXPIRY", "EXPIRY"], ["SPOT", "SPOT"],
+        ["SELL", "SELL"], ["BUY", "BUY"], ["WIDTH", "WIDTH"], ["CREDIT", "CREDIT"],
+        ["OTM%", "OTM %"], ["LOT", "LOT"], ["PROFIT/LOT", "PROFIT/LOT"],
+        ["LOSS/LOT", "LOSS/LOT"], ["BREAKEVEN", "BREAKEVEN"], ["P:L", "P:L"]
+      ];
+      const state = { rows: [], filtered: [], sort: "P:L", direction: 1, fileName: "" };
+      const chartHits = Object.create(null);
+      const scanStrategy = new URLSearchParams(location.search).get("strategy") === "BEAR_CALL" ? "BEAR_CALL" : "BULL_PUT";
+      const number = (value) => {
+        const parsed = Number(String(value ?? "").replace(/[₹,%\s,]/g, ""));
+        return Number.isFinite(parsed) ? parsed : 0;
+      };
+      const get = (row, ...keys) => {
+        for (const key of keys) {
+          const value = row[key.toUpperCase()];
+          if (value !== undefined && value !== "") return value;
+        }
+        return "";
+      };
+      const money = (value) => "₹" + Number(value || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+      const plain = (value) => Number(value || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+      const ratio = (value) => value > 0 ? Number(value).toFixed(2) : "—";
+
+      function parseCSV(text) {
+        const rows = [];
+        let row = [], field = "", quoted = false;
+        const source = text.replace(/^\uFEFF/, "");
+        for (let i = 0; i < source.length; i++) {
+          const char = source[i];
+          if (quoted) {
+            if (char === '"' && source[i + 1] === '"') { field += '"'; i++; }
+            else if (char === '"') quoted = false;
+            else field += char;
+          } else if (char === '"' && field.length === 0) quoted = true;
+          else if (char === ",") { row.push(field); field = ""; }
+          else if (char === "\n" || char === "\r") {
+            if (char === "\r" && source[i + 1] === "\n") i++;
+            row.push(field); field = "";
+            if (row.some((cell) => cell.trim() !== "")) rows.push(row);
+            row = [];
+          } else field += char;
+        }
+        row.push(field);
+        if (row.some((cell) => cell.trim() !== "")) rows.push(row);
+        if (rows.length < 2) throw new Error("The CSV is empty or has no data rows.");
+        const headers = rows.shift().map((header) => header.trim().toUpperCase());
+        return rows.map((cells, index) => {
+          const record = {};
+          headers.forEach((header, cellIndex) => { record[header] = cells[cellIndex] ?? ""; });
+          const stock = String(get(record, "STOCK")).trim().toUpperCase();
+          if (!stock) return null;
+          const profit = number(get(record, "PROFIT/LOT", "PROFIT_PER_LOT"));
+          const loss = number(get(record, "LOSS/LOT", "LOSS_PER_LOT"));
+          const rawRatio = get(record, "P:L", "PROFIT_TO_LOSS");
+          return {
+            RK: number(get(record, "RK", "RANK")) || index + 1,
+            STOCK: stock,
+            EXPIRY: String(get(record, "EXPIRY")).trim(),
+            SPOT: number(get(record, "SPOT")),
+            SELL: number(get(record, "SELL", "SELL_STRIKE")),
+            BUY: number(get(record, "BUY", "BUY_STRIKE")),
+            WIDTH: number(get(record, "WIDTH")),
+            CREDIT: number(get(record, "CREDIT")),
+            "OTM%": number(get(record, "OTM%", "OTM_PERCENT")),
+            LOT: number(get(record, "LOT", "LOT_SIZE")) || 1,
+            "PROFIT/LOT": profit,
+            "LOSS/LOT": loss,
+            BREAKEVEN: number(get(record, "BREAKEVEN")),
+            "P:L": rawRatio === "" ? (loss > 0 ? profit / loss : 0) : number(rawRatio)
+          };
+        }).filter(Boolean);
+      }
+
+      function showToast(message, isError = false) {
+        const toast = $("#toast");
+        toast.textContent = message;
+        toast.classList.toggle("error", isError);
+        toast.hidden = false;
+        clearTimeout(showToast.timer);
+        showToast.timer = setTimeout(() => { toast.hidden = true; }, 4000);
+      }
+
+      function loadRows(rows, fileName) {
+        if (!rows.length) throw new Error("No usable stock rows were found in this CSV.");
+        state.rows = rows;
+        state.fileName = fileName;
+        const stocks = [...new Set(rows.map((row) => row.STOCK))].sort();
+        const stockSelect = $("#stockFilter");
+        stockSelect.replaceChildren(...stocks.map((stock) => {
+          const option = document.createElement("option");
+          option.value = stock;
+          option.textContent = stock;
+          return option;
+        }));
+        const expiries = [...new Set(rows.map((row) => row.EXPIRY).filter(Boolean))].sort();
+        const expirySelect = $("#expiryFilter");
+        expirySelect.replaceChildren(new Option("All expiries", ""), ...expiries.map((expiry) => new Option(expiry, expiry)));
+        $("#status").textContent = `${fileName} · ${rows.length.toLocaleString()} strategies`;
+        $("#emptyState").hidden = true;
+        applyFilters();
+      }
+
+      function readFile(file) {
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try { loadRows(parseCSV(String(reader.result)), file.name); }
+          catch (error) { showToast(error.message || "Unable to read this CSV.", true); }
+        };
+        reader.onerror = () => showToast("Unable to read the selected file.", true);
+        reader.readAsText(file);
+      }
+
+      function selectedValues(select) {
+        return [...select.selectedOptions].map((option) => option.value);
+      }
+
+      function applyFilters() {
+        const stocks = selectedValues($("#stockFilter"));
+        const expiry = $("#expiryFilter").value;
+        const search = $("#searchFilter").value.trim().toUpperCase();
+        const plMin = $("#plMin").value === "" ? -Infinity : number($("#plMin").value);
+        const plMax = $("#plMax").value === "" ? Infinity : number($("#plMax").value);
+        const otmMin = $("#otmMin").value === "" ? -Infinity : number($("#otmMin").value);
+        const otmMax = $("#otmMax").value === "" ? Infinity : number($("#otmMax").value);
+        const creditMin = $("#creditMin").value === "" ? -Infinity : number($("#creditMin").value);
+        const creditMax = $("#creditMax").value === "" ? Infinity : number($("#creditMax").value);
+        state.filtered = state.rows.filter((row) =>
+          (!stocks.length || stocks.includes(row.STOCK)) &&
+          (!expiry || row.EXPIRY === expiry) &&
+          (!search || row.STOCK.includes(search)) &&
+          row["P:L"] >= plMin && row["P:L"] <= plMax &&
+          row["OTM%"] >= otmMin && row["OTM%"] <= otmMax &&
+          row.CREDIT >= creditMin && row.CREDIT <= creditMax
+        );
+        state.filtered.sort((a, b) => {
+          const first = a[state.sort], second = b[state.sort];
+          const result = typeof first === "string" ? first.localeCompare(second) : first - second;
+          return result ? result * state.direction : a.RK - b.RK;
+        });
+        render();
+      }
+
+      function updateMetrics(rows) {
+        const count = rows.length;
+        const sum = (key) => rows.reduce((total, row) => total + row[key], 0);
+        $("#metricCount").textContent = count.toLocaleString();
+        $("#metricPL").textContent = count ? (sum("P:L") / count).toFixed(2) : "—";
+        $("#metricCredit").textContent = count ? (sum("CREDIT") / count).toFixed(2) : "—";
+        $("#metricOtm").textContent = count ? (sum("OTM%") / count).toFixed(2) + "%" : "—";
+        $("#metricProfit").textContent = count ? money(sum("PROFIT/LOT")) : "—";
+      }
+
+      function setupCanvas(canvas) {
+        const rect = canvas.getBoundingClientRect();
+        const scale = window.devicePixelRatio || 1;
+        canvas.width = Math.max(1, Math.round(rect.width * scale));
+        canvas.height = Math.max(1, Math.round(rect.height * scale));
+        const context = canvas.getContext("2d");
+        context.scale(scale, scale);
+        return { context, width: rect.width, height: rect.height };
+      }
+
+      function chartStyle(context) {
+        context.font = "10px system-ui, sans-serif";
+        context.fillStyle = "#9aa8bf";
+        context.strokeStyle = "#3b465b";
+        context.lineWidth = 1;
+      }
+
+      function drawBars(canvasId, labels, values, color, rotate = false, rowGroups = []) {
+        const { context: ctx, width, height } = setupCanvas($("#" + canvasId));
+        chartHits[canvasId] = [];
+        chartStyle(ctx);
+        const pad = { left: 34, right: 8, top: 10, bottom: rotate ? 62 : 28 };
+        const plotW = Math.max(1, width - pad.left - pad.right), plotH = Math.max(1, height - pad.top - pad.bottom);
+        const max = Math.max(1, ...values);
+        for (let tick = 0; tick <= 4; tick++) {
+          const y = pad.top + plotH * tick / 4;
+          ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(width - pad.right, y); ctx.stroke();
+          ctx.textAlign = "right"; ctx.textBaseline = "middle";
+          ctx.fillText(String(Math.round(max * (1 - tick / 4))), pad.left - 5, y);
+        }
+        if (!labels.length) { drawNoData(ctx, width, height); return; }
+        const slot = plotW / labels.length, barW = Math.max(2, slot * .72);
+        labels.forEach((label, index) => {
+          const value = values[index];
+          const barH = value / max * plotH;
+          const x = pad.left + index * slot + (slot - barW) / 2;
+          chartHits[canvasId].push({
+            x: pad.left + index * slot,
+            y: pad.top,
+            width: slot,
+            height: plotH,
+            label,
+            value,
+            rows: rowGroups[index] || []
+          });
+          ctx.fillStyle = color;
+          ctx.fillRect(x, pad.top + plotH - barH, barW, Math.max(1, barH));
+          ctx.fillStyle = "#aab8cf";
+          if (rotate) {
+            ctx.save(); ctx.translate(x + barW / 2, pad.top + plotH + 7);
+            ctx.rotate(-Math.PI / 3); ctx.textAlign = "right"; ctx.textBaseline = "middle";
+            ctx.fillText(String(label).slice(0, 15), 0, 0); ctx.restore();
+          } else {
+            ctx.textAlign = "center"; ctx.textBaseline = "top";
+            ctx.fillText(String(label), x + barW / 2, pad.top + plotH + 6);
+          }
+        });
+      }
+
+      function drawScatter(rows) {
+        const { context: ctx, width, height } = setupCanvas($("#scatterChart"));
+        chartHits.scatterChart = [];
+        chartStyle(ctx);
+        const pad = { left: 44, right: 12, top: 12, bottom: 30 };
+        const plotW = Math.max(1, width - pad.left - pad.right), plotH = Math.max(1, height - pad.top - pad.bottom);
+        const maxX = Math.max(1, ...rows.map((row) => row.CREDIT));
+        const maxY = Math.max(1, ...rows.map((row) => row["LOSS/LOT"]));
+        for (let tick = 0; tick <= 4; tick++) {
+          const x = pad.left + plotW * tick / 4, y = pad.top + plotH * tick / 4;
+          ctx.beginPath(); ctx.moveTo(x, pad.top); ctx.lineTo(x, pad.top + plotH); ctx.moveTo(pad.left, y); ctx.lineTo(pad.left + plotW, y); ctx.stroke();
+          ctx.fillStyle = "#9aa8bf"; ctx.textAlign = "right"; ctx.textBaseline = "middle";
+          ctx.fillText(plain(maxY * (1 - tick / 4)), pad.left - 5, y);
+          ctx.textAlign = "center"; ctx.textBaseline = "top";
+          ctx.fillText(plain(maxX * tick / 4), x, pad.top + plotH + 5);
+        }
+        if (!rows.length) { drawNoData(ctx, width, height); return; }
+        ctx.fillStyle = "#60a5fa99";
+        rows.forEach((row) => {
+          const x = pad.left + row.CREDIT / maxX * plotW;
+          const y = pad.top + plotH - row["LOSS/LOT"] / maxY * plotH;
+          chartHits.scatterChart.push({ x, y, row });
+          ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill();
+        });
+        ctx.fillStyle = "#aab8cf"; ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+        ctx.fillText("Credit", pad.left + plotW / 2, height - 1);
+        ctx.save(); ctx.translate(11, pad.top + plotH / 2); ctx.rotate(-Math.PI / 2);
+        ctx.fillText("Loss / lot", 0, 0); ctx.restore();
+      }
+
+      function drawNoData(ctx, width, height) {
+        ctx.fillStyle = "#9aa8bf"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText("No data for these filters", width / 2, height / 2);
+      }
+
+      function drawCharts(rows) {
+        const byStock = new Map();
+        rows.forEach((row) => {
+          if (!byStock.has(row.STOCK)) byStock.set(row.STOCK, []);
+          byStock.get(row.STOCK).push(row);
+        });
+        const topStocks = [...byStock.entries()].sort((a, b) => b[1] - a[1]).slice(0, 20);
+        drawBars("stockChart", topStocks.map((entry) => entry[0]), topStocks.map((entry) => entry[1].length), "#60a5fa", true, topStocks.map((entry) => entry[1]));
+        const sortedRatios = [...rows].sort((a, b) => a["P:L"] - b["P:L"]).slice(0, 45);
+        drawBars("ratioChart", sortedRatios.map((row) => `${row.STOCK} · ${ratio(row["P:L"])}`), sortedRatios.map((row) => row["P:L"]), "#4ade80", true, sortedRatios.map((row) => [row]));
+        drawScatter(rows);
+        const buckets = [
+          ["0–2%", 0, 2], ["2–4%", 2, 4], ["4–6%", 4, 6], ["6–8%", 6, 8],
+          ["8–10%", 8, 10], ["10–15%", 10, 15], ["15%+", 15, Infinity]
+        ];
+        drawBars("otmChart", buckets.map((bucket) => bucket[0]), buckets.map((bucket) =>
+          rows.filter((row) => row["OTM%"] >= bucket[1] && row["OTM%"] < bucket[2]).length
+        ), "#22c55e", false, buckets.map((bucket) => rows.filter((row) =>
+          row["OTM%"] >= bucket[1] && row["OTM%"] < bucket[2]
+        )));
+      }
+
+      function showChartDetails(title, label, rows) {
+        if (!rows.length) return;
+        const sortedRows = [...rows].sort((a, b) => a["P:L"] - b["P:L"] || a.RK - b.RK);
+        $("#detailsTitle").textContent = title;
+        $("#detailsSummary").textContent = `${label} · ${sortedRows.length.toLocaleString()} spread${sortedRows.length === 1 ? "" : "s"} · sorted by lowest P:L`;
+        $("#detailsHeader").replaceChildren(...columns.map(([, heading]) => {
+          const th = document.createElement("th");
+          th.textContent = heading;
+          return th;
+        }));
+        $("#detailsBody").replaceChildren(...sortedRows.map((row) => {
+          const tr = document.createElement("tr");
+          const values = [
+            row.RK, row.STOCK, row.EXPIRY, plain(row.SPOT), plain(row.SELL), plain(row.BUY),
+            plain(row.WIDTH), plain(row.CREDIT), row["OTM%"].toFixed(2) + "%", plain(row.LOT),
+            money(row["PROFIT/LOT"]), money(row["LOSS/LOT"]), plain(row.BREAKEVEN), ratio(row["P:L"])
+          ];
+          values.forEach((value, index) => {
+            const td = document.createElement("td");
+            td.textContent = String(value);
+            if (index === 1) td.className = "stock";
+            if (index === 10) td.className = "profit";
+            if (index === 11) td.className = "loss";
+            if (index === 13) td.className = row["P:L"] <= 3 ? "ratio-good" : row["P:L"] <= 5 ? "ratio-medium" : "ratio-poor";
+            tr.append(td);
+          });
+          return tr;
+        }));
+        $("#detailsDialog").showModal();
+      }
+
+      const chartTitles = {
+        stockChart: "Opportunities by Stock",
+        ratioChart: "P:L Ratio by Row",
+        scatterChart: "Credit vs Loss / Lot",
+        otmChart: "OTM % Distribution"
+      };
+      Object.keys(chartTitles).forEach((canvasId) => {
+        const canvas = $("#" + canvasId);
+        canvas.addEventListener("click", (event) => {
+          const x = event.offsetX, y = event.offsetY;
+          let hit;
+          if (canvasId === "scatterChart") {
+            hit = chartHits[canvasId].reduce((nearest, point) => {
+              const distance = Math.hypot(point.x - x, point.y - y);
+              return distance < nearest.distance ? { point, distance } : nearest;
+            }, { point: null, distance: 9 });
+            if (hit.point) showChartDetails(chartTitles[canvasId], `${hit.point.row.STOCK} · P:L ${ratio(hit.point.row["P:L"])}`, [hit.point.row]);
+          } else {
+            hit = [...(chartHits[canvasId] || [])].reverse().find((item) =>
+              x >= item.x && x <= item.x + item.width && y >= item.y && y <= item.y + item.height
+            );
+            if (hit) showChartDetails(chartTitles[canvasId], hit.label, hit.rows);
+          }
+        });
+        canvas.addEventListener("pointermove", (event) => {
+          const x = event.offsetX, y = event.offsetY;
+          if (canvasId === "scatterChart") {
+            canvas.classList.toggle("interactive", chartHits[canvasId].some((point) => Math.hypot(point.x - x, point.y - y) <= 8));
+          } else {
+            canvas.classList.toggle("interactive", (chartHits[canvasId] || []).some((item) =>
+              x >= item.x && x <= item.x + item.width && y >= item.y && y <= item.y + item.height
+            ));
+          }
+        });
+        canvas.addEventListener("pointerleave", () => canvas.classList.remove("interactive"));
+      });
+      $("#closeDetails").addEventListener("click", () => $("#detailsDialog").close());
+
+      function renderTable(rows) {
+        const header = $("#tableHeader");
+        header.replaceChildren(...columns.map(([key, label]) => {
+          const cell = document.createElement("th");
+          cell.textContent = label + (state.sort === key ? (state.direction === 1 ? " ↑" : " ↓") : "");
+          cell.className = "sortable";
+          cell.tabIndex = 0;
+          cell.addEventListener("click", () => {
+            if (state.sort === key) state.direction *= -1;
+            else { state.sort = key; state.direction = key === "P:L" ? 1 : -1; }
+            applyFilters();
+          });
+          cell.addEventListener("keydown", (event) => {
+            if (event.key === "Enter" || event.key === " ") { event.preventDefault(); cell.click(); }
+          });
+          return cell;
+        }));
+        const body = $("#tableBody");
+        body.replaceChildren(...rows.map((row) => {
+          const tr = document.createElement("tr");
+          const values = [
+            row.RK, row.STOCK, row.EXPIRY, plain(row.SPOT), plain(row.SELL), plain(row.BUY),
+            plain(row.WIDTH), plain(row.CREDIT), row["OTM%"].toFixed(2) + "%", plain(row.LOT),
+            money(row["PROFIT/LOT"]), money(row["LOSS/LOT"]), plain(row.BREAKEVEN), ratio(row["P:L"])
+          ];
+          values.forEach((value, index) => {
+            const td = document.createElement("td");
+            td.textContent = String(value);
+            if (index === 1) td.className = "stock";
+            if (index === 10) td.className = "profit";
+            if (index === 11) td.className = "loss";
+            if (index === 13) td.className = row["P:L"] <= 3 ? "ratio-good" : row["P:L"] <= 5 ? "ratio-medium" : "ratio-poor";
+            tr.append(td);
+          });
+          return tr;
+        }));
+      }
+
+      function render() {
+        const rows = state.filtered;
+        updateMetrics(rows);
+        drawCharts(rows);
+        renderTable(rows);
+        $("#tableCount").textContent = `${rows.length.toLocaleString()} rows`;
+      }
+
+      let filterTimer;
+      document.querySelectorAll(".filters input, .filters select").forEach((element) => {
+        element.addEventListener("input", () => {
+          clearTimeout(filterTimer);
+          filterTimer = setTimeout(applyFilters, 120);
+        });
+        element.addEventListener("change", () => {
+          clearTimeout(filterTimer);
+          applyFilters();
+        });
+      });
+      $("#fileInput").addEventListener("change", (event) => {
+        readFile(event.target.files[0]);
+        event.target.value = "";
+      });
+      $("#latestButton").addEventListener("click", async () => {
+        const fileName = scanStrategy === "BEAR_CALL" ? "latest_bcs_results.csv" : "latest_bps_results.csv";
+        const strategyName = scanStrategy === "BEAR_CALL" ? "Bear Call" : "Bull Put";
+        const button = $("#latestButton");
+        button.disabled = true;
+        $("#status").textContent = `Loading latest ${strategyName} scan…`;
+        try {
+          const response = await fetch(`http://127.0.0.1:8787/api/results/${fileName}?ts=${Date.now()}`);
+          if (!response.ok) {
+            if (response.status === 404) throw new Error(`No latest ${strategyName} scan result is available yet.`);
+            throw new Error(`Unable to load the latest scan (HTTP ${response.status}).`);
+          }
+          loadRows(parseCSV(await response.text()), `Latest ${strategyName} scan · ${fileName}`);
+        } catch (error) {
+          $("#status").textContent = "Latest scan could not be loaded.";
+          showToast(error.message || "Unable to load the latest scan.", true);
+        } finally {
+          button.disabled = false;
+        }
+      });
+      $("#sampleButton").addEventListener("click", async () => {
+        try {
+          const response = await fetch("/sample_bcs_results.csv");
+          if (!response.ok) throw new Error("Sample CSV is unavailable. Upload a CSV file instead.");
+          loadRows(parseCSV(await response.text()), "Sample · Bear Call");
+        } catch (error) {
+          showToast(error.message || "Unable to load the sample CSV.", true);
+        }
+      });
+      $("#resetButton").addEventListener("click", () => {
+        $("#stockFilter").selectedIndex = -1;
+        $("#expiryFilter").value = "";
+        $("#searchFilter").value = "";
+        ["plMin", "plMax", "otmMin", "otmMax", "creditMin", "creditMax"].forEach((id) => { $("#" + id).value = ""; });
+        applyFilters();
+      });
+      $("#selectAllStocks").addEventListener("click", () => {
+        [...$("#stockFilter").options].forEach((option) => { option.selected = true; });
+        applyFilters();
+      });
+      $("#clearStocks").addEventListener("click", () => {
+        $("#stockFilter").selectedIndex = -1;
+        applyFilters();
+      });
+      window.addEventListener("resize", () => { if (state.rows.length) drawCharts(state.filtered); });
+    })();
+  </script>
+</body>
+</html>

@@ -98,6 +98,7 @@ footer{text-align:center;color:#9aa8b8;font-size:10px;margin-top:22px}
   border-radius:50% !important;
   box-sizing:border-box !important;
 }
+.stockProfitFilters>span{display:none}.stockChartPager{display:flex;align-items:center;gap:6px;color:#718196;font-size:10px;font-weight:750}.stockChartPager button{min-width:27px;padding:5px 7px}.stockChartPager button:disabled{opacity:.4;cursor:not-allowed}
 .colorLegend .dot.aplus{background:#16a34a !important}
 .colorLegend .dot.a{background:#0f766e !important}
 .colorLegend .dot.b{background:#2563eb !important}
@@ -143,6 +144,7 @@ footer{text-align:center;color:#9aa8b8;font-size:10px;margin-top:22px}
 .strategyTabs button.active{background:#17243a;color:#fff;box-shadow:0 5px 14px #17243a20}
 .runLog{margin-top:12px;background:#09121f;border:1px solid #203447;border-radius:8px;padding:8px 10px;min-height:28px;max-height:130px;overflow:auto;box-sizing:border-box;font:10px/1.55 Consolas,monospace;color:#9fc3b5}
 .runLog div{white-space:pre-wrap}
+.runLogHead{display:flex;align-items:center;gap:8px}.runLogHead>span{margin-left:auto}.runLogCopy{border:1px solid #385066;border-radius:5px;background:#142437;color:#c9d8e5;padding:4px 8px;font-size:9px;font-weight:800;cursor:pointer}.runLogCopy:hover:not(:disabled){background:#20384e}.runLogCopy:disabled{opacity:.45;cursor:not-allowed}
 @media(max-width:650px){.strategyTabs{width:100%}.strategyTabs button{flex:1}}
 
 /* Scanner log viewport: scrollbar stays inside the log without clipping content. */
@@ -159,3 +161,7 @@ footer{text-align:center;color:#9aa8b8;font-size:10px;margin-top:22px}
 .charts .recharts-wrapper:focus:not(:focus-visible),.charts .recharts-surface:focus:not(:focus-visible),.charts .recharts-wrapper :focus:not(:focus-visible),.charts .recharts-surface :focus:not(:focus-visible){outline:0!important;box-shadow:none!important}
 .filters label.bestProfitFilter{align-self:center;gap:7px;white-space:nowrap}
 .filters .bestProfitFilter input[type="checkbox"]{width:15px;height:15px;margin:0;padding:0;border:1px solid #cbd6e3;border-radius:3px;background:#fff;accent-color:#16a979;flex:none}
+.workspaceTabs{display:flex;gap:5px;align-items:center;margin:0 0 12px;padding:4px;background:#e7eef6;border-radius:10px;width:max-content;max-width:100%;overflow:auto}.workspaceTabs button{border:0;border-radius:8px;background:transparent;color:#53657b;padding:9px 14px;font-size:11px;font-weight:900;white-space:nowrap;cursor:pointer}.workspaceTabs button.active{background:#17243a;color:#fff;box-shadow:0 5px 14px #17243a20}.workspaceTabs button:focus-visible{outline:2px solid #16a979;outline-offset:2px}
+.trackerFrame{display:block;width:100%;height:calc(100vh - 205px);min-height:620px;border:1px solid #dfe6ef;border-radius:12px;background:#101522}
+@media(max-width:650px){.trackerFrame{height:78vh;min-height:560px}}
+.chartsLoading{margin-top:13px;padding:24px;background:#fff;border:1px solid #dfe6ef;border-radius:12px;color:#62738a;font-size:12px;text-align:center}
