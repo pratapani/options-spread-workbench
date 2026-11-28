@@ -210,6 +210,7 @@
         ["LOSS/LOT", "LOSS/LOT"], ["BREAKEVEN", "BREAKEVEN"], ["P:L", "P:L"]
       ];
       const state = { rows: [], filtered: [], sort: "P:L", direction: 1, fileName: "" };
+      const detailsState = { title: "", label: "", rows: [], sort: "P:L", direction: 1 };
       const chartHits = Object.create(null);
       const scanStrategy = new URLSearchParams(location.search).get("strategy") === "BEAR_CALL" ? "BEAR_CALL" : "BULL_PUT";
       const number = (value) => {
@@ -226,6 +227,15 @@
       const money = (value) => "₹" + Number(value || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 });
       const plain = (value) => Number(value || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 });
       const ratio = (value) => value > 0 ? Number(value).toFixed(2) : "—";
+      const defaultDirection = (key) => key === "STOCK" || key === "EXPIRY" || key === "P:L" ? 1 : -1;
+      const sortIndicator = (key, sort, direction) => sort === key ? (direction === 1 ? " ↑" : " ↓") : "";
+      function sortRows(rows, key, direction) {
+        return [...rows].sort((a, b) => {
+          const first = a[key], second = b[key];
+          const result = typeof first === "string" ? first.localeCompare(second) : first - second;
+          return result ? result * direction : a.RK - b.RK;
+        });
+      }
 
       function parseCSV(text) {
         const rows = [];
@@ -339,11 +349,7 @@
           row["OTM%"] >= otmMin && row["OTM%"] <= otmMax &&
           row.CREDIT >= creditMin && row.CREDIT <= creditMax
         );
-        state.filtered.sort((a, b) => {
-          const first = a[state.sort], second = b[state.sort];
-          const result = typeof first === "string" ? first.localeCompare(second) : first - second;
-          return result ? result * state.direction : a.RK - b.RK;
-        });
+        state.filtered = sortRows(state.filtered, state.sort, state.direction);
         render();
       }
 
@@ -475,12 +481,38 @@
 
       function showChartDetails(title, label, rows) {
         if (!rows.length) return;
-        const sortedRows = [...rows].sort((a, b) => a["P:L"] - b["P:L"] || a.RK - b.RK);
-        $("#detailsTitle").textContent = title;
-        $("#detailsSummary").textContent = `${label} · ${sortedRows.length.toLocaleString()} spread${sortedRows.length === 1 ? "" : "s"} · sorted by lowest P:L`;
-        $("#detailsHeader").replaceChildren(...columns.map(([, heading]) => {
+        detailsState.title = title;
+        detailsState.label = label;
+        detailsState.rows = [...rows];
+        detailsState.sort = "P:L";
+        detailsState.direction = 1;
+        renderDetailsTable();
+        $("#detailsDialog").showModal();
+      }
+
+      function renderDetailsTable() {
+        const sortedRows = sortRows(detailsState.rows, detailsState.sort, detailsState.direction);
+        const directionLabel = detailsState.direction === 1 ? "ascending" : "descending";
+        $("#detailsTitle").textContent = detailsState.title;
+        $("#detailsSummary").textContent = `${detailsState.label} · ${sortedRows.length.toLocaleString()} spread${sortedRows.length === 1 ? "" : "s"} · sorted by ${detailsState.sort} ${directionLabel}`;
+        $("#detailsHeader").replaceChildren(...columns.map(([key, heading]) => {
           const th = document.createElement("th");
-          th.textContent = heading;
+          th.textContent = heading + sortIndicator(key, detailsState.sort, detailsState.direction);
+          th.className = "sortable";
+          th.tabIndex = 0;
+          th.setAttribute("aria-sort", detailsState.sort === key ? (detailsState.direction === 1 ? "ascending" : "descending") : "none");
+          const changeSort = () => {
+            if (detailsState.sort === key) detailsState.direction *= -1;
+            else {
+              detailsState.sort = key;
+              detailsState.direction = defaultDirection(key);
+            }
+            renderDetailsTable();
+          };
+          th.addEventListener("click", changeSort);
+          th.addEventListener("keydown", (event) => {
+            if (event.key === "Enter" || event.key === " ") { event.preventDefault(); changeSort(); }
+          });
           return th;
         }));
         $("#detailsBody").replaceChildren(...sortedRows.map((row) => {
@@ -501,7 +533,6 @@
           });
           return tr;
         }));
-        $("#detailsDialog").showModal();
       }
 
       const chartTitles = {
@@ -531,7 +562,7 @@
         canvas.addEventListener("pointermove", (event) => {
           const x = event.offsetX, y = event.offsetY;
           if (canvasId === "scatterChart") {
-            canvas.classList.toggle("interactive", chartHits[canvasId].some((point) => Math.hypot(point.x - x, point.y - y) <= 8));
+            canvas.classList.toggle("interactive", (chartHits[canvasId] || []).some((point) => Math.hypot(point.x - x, point.y - y) <= 8));
           } else {
             canvas.classList.toggle("interactive", (chartHits[canvasId] || []).some((item) =>
               x >= item.x && x <= item.x + item.width && y >= item.y && y <= item.y + item.height
@@ -546,12 +577,13 @@
         const header = $("#tableHeader");
         header.replaceChildren(...columns.map(([key, label]) => {
           const cell = document.createElement("th");
-          cell.textContent = label + (state.sort === key ? (state.direction === 1 ? " ↑" : " ↓") : "");
+          cell.textContent = label + sortIndicator(key, state.sort, state.direction);
           cell.className = "sortable";
           cell.tabIndex = 0;
+          cell.setAttribute("aria-sort", state.sort === key ? (state.direction === 1 ? "ascending" : "descending") : "none");
           cell.addEventListener("click", () => {
             if (state.sort === key) state.direction *= -1;
-            else { state.sort = key; state.direction = key === "P:L" ? 1 : -1; }
+            else { state.sort = key; state.direction = defaultDirection(key); }
             applyFilters();
           });
           cell.addEventListener("keydown", (event) => {
