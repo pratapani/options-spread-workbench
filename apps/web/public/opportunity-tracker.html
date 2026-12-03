@@ -84,9 +84,13 @@
     thead { position: sticky; top: 0; z-index: 2; background: #273149; }
     th, td { padding: 8px 9px; border-bottom: 1px solid #303b50; text-align: right; }
     th { color: #c9d5e8; font-size: 9px; font-weight: 800; letter-spacing: .035em; }
-    th:first-child, td:first-child { padding-left: 13px; }
+    th:first-child, td:first-child { position: sticky; left: 0; width: 56px; min-width: 56px; padding-left: 13px; background: #273149; z-index: 4; }
+    th:nth-child(2), td:nth-child(2) { position: sticky; left: 56px; background: #1b2334; z-index: 3; }
+    tbody tr:nth-child(even) td:first-child, tbody tr:nth-child(even) td:nth-child(2) { background: #202a3d; }
+    tbody tr:hover td:first-child, tbody tr:hover td:nth-child(2) { background: #2d3b55; }
     th.sortable { cursor: pointer; }
     th.sortable:hover { color: white; }
+    th:first-child, th:nth-child(2) { z-index: 5; }
     tbody tr:nth-child(even) { background: #202a3d; }
     tbody tr:hover { background: #2d3b55; }
     td.stock { color: #93c5fd; font-weight: 750; text-align: left; }
@@ -95,6 +99,7 @@
     td.ratio-good { color: #4ade80; font-weight: 800; }
     td.ratio-medium { color: #fbbf24; font-weight: 800; }
     td.ratio-poor { color: #f87171; font-weight: 800; }
+    td.ratio-unknown { color: #aab8cf; }
     .details-dialog { width: min(1120px, calc(100vw - 28px)); max-width: none; max-height: 88vh; padding: 0; border: 1px solid #46536b; border-radius: 12px; background: var(--panel); color: #e8edf7; box-shadow: 0 24px 80px #000b; }
     .details-dialog::backdrop { background: #070b13c9; }
     .details-header { position: sticky; top: 0; z-index: 1; display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
@@ -212,7 +217,12 @@
       const state = { rows: [], filtered: [], sort: "P:L", direction: 1, fileName: "" };
       const detailsState = { title: "", label: "", rows: [], sort: "P:L", direction: 1 };
       const chartHits = Object.create(null);
-      const scanStrategy = new URLSearchParams(location.search).get("strategy") === "BEAR_CALL" ? "BEAR_CALL" : "BULL_PUT";
+      const pageParams = new URLSearchParams(location.search);
+      const scanStrategy = pageParams.get("strategy") === "BEAR_CALL" ? "BEAR_CALL" : "BULL_PUT";
+      const configuredController = pageParams.get("controller");
+      const apiBase = configuredController
+        ? new URL(configuredController, location.href).origin
+        : location.protocol === "https:" ? location.origin : "http://127.0.0.1:8787";
       const number = (value) => {
         const parsed = Number(String(value ?? "").replace(/[₹,%\s,]/g, ""));
         return Number.isFinite(parsed) ? parsed : 0;
@@ -226,12 +236,17 @@
       };
       const money = (value) => "₹" + Number(value || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 });
       const plain = (value) => Number(value || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 });
-      const ratio = (value) => value > 0 ? Number(value).toFixed(2) : "—";
+      const ratio = (value) => value === Infinity ? "∞" : Number.isFinite(value) && value > 0 ? Number(value).toFixed(2) : "—";
+      const ratioClass = (value) => value === Infinity ? "ratio-poor" : !Number.isFinite(value) ? "ratio-unknown" : value <= 3 ? "ratio-good" : value <= 5 ? "ratio-medium" : "ratio-poor";
       const defaultDirection = (key) => key === "STOCK" || key === "EXPIRY" || key === "P:L" ? 1 : -1;
       const sortIndicator = (key, sort, direction) => sort === key ? (direction === 1 ? " ↑" : " ↓") : "";
       function sortRows(rows, key, direction) {
         return [...rows].sort((a, b) => {
           const first = a[key], second = b[key];
+          if (first == null || second == null) {
+            if (first == null && second == null) return a.RK - b.RK;
+            return first == null ? 1 : -1;
+          }
           const result = typeof first === "string" ? first.localeCompare(second) : first - second;
           return result ? result * direction : a.RK - b.RK;
         });
@@ -282,7 +297,7 @@
             "PROFIT/LOT": profit,
             "LOSS/LOT": loss,
             BREAKEVEN: number(get(record, "BREAKEVEN")),
-            "P:L": rawRatio === "" ? (loss > 0 ? profit / loss : 0) : number(rawRatio)
+            "P:L": loss === 0 ? (profit > 0 ? Infinity : null) : rawRatio === "" ? profit / loss : number(rawRatio)
           };
         }).filter(Boolean);
       }
@@ -357,7 +372,8 @@
         const count = rows.length;
         const sum = (key) => rows.reduce((total, row) => total + row[key], 0);
         $("#metricCount").textContent = count.toLocaleString();
-        $("#metricPL").textContent = count ? (sum("P:L") / count).toFixed(2) : "—";
+        const validRatios = rows.filter((row) => Number.isFinite(row["P:L"]));
+        $("#metricPL").textContent = validRatios.length ? (validRatios.reduce((total, row) => total + row["P:L"], 0) / validRatios.length).toFixed(2) : "—";
         $("#metricCredit").textContent = count ? (sum("CREDIT") / count).toFixed(2) : "—";
         $("#metricOtm").textContent = count ? (sum("OTM%") / count).toFixed(2) + "%" : "—";
         $("#metricProfit").textContent = count ? money(sum("PROFIT/LOT")) : "—";
@@ -424,7 +440,7 @@
 
       function drawScatter(rows) {
         const { context: ctx, width, height } = setupCanvas($("#scatterChart"));
-        chartHits.scatterChart = [];
+        chartHits.scatterChart = new Map();
         chartStyle(ctx);
         const pad = { left: 44, right: 12, top: 12, bottom: 30 };
         const plotW = Math.max(1, width - pad.left - pad.right), plotH = Math.max(1, height - pad.top - pad.bottom);
@@ -443,13 +459,39 @@
         rows.forEach((row) => {
           const x = pad.left + row.CREDIT / maxX * plotW;
           const y = pad.top + plotH - row["LOSS/LOT"] / maxY * plotH;
-          chartHits.scatterChart.push({ x, y, row });
+          const cellKey = `${Math.floor(x / 12)},${Math.floor(y / 12)}`;
+          if (!chartHits.scatterChart.has(cellKey)) chartHits.scatterChart.set(cellKey, new Map());
+          const bucket = chartHits.scatterChart.get(cellKey);
+          const pointKey = `${Math.round(x)},${Math.round(y)}`;
+          if (!bucket.has(pointKey)) bucket.set(pointKey, { x, y, rows: [] });
+          bucket.get(pointKey).rows.push(row);
           ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill();
         });
         ctx.fillStyle = "#aab8cf"; ctx.textAlign = "center"; ctx.textBaseline = "bottom";
         ctx.fillText("Credit", pad.left + plotW / 2, height - 1);
         ctx.save(); ctx.translate(11, pad.top + plotH / 2); ctx.rotate(-Math.PI / 2);
         ctx.fillText("Loss / lot", 0, 0); ctx.restore();
+      }
+
+      function scatterPointAt(x, y, maxDistance = 9) {
+        const grid = chartHits.scatterChart;
+        if (!grid) return null;
+        const cellX = Math.floor(x / 12), cellY = Math.floor(y / 12);
+        let nearest = null, nearestDistance = maxDistance;
+        for (let offsetX = -1; offsetX <= 1; offsetX++) {
+          for (let offsetY = -1; offsetY <= 1; offsetY++) {
+            const bucket = grid.get(`${cellX + offsetX},${cellY + offsetY}`);
+            if (!bucket) continue;
+            for (const point of bucket.values()) {
+              const distance = Math.hypot(point.x - x, point.y - y);
+              if (distance < nearestDistance) {
+                nearest = point;
+                nearestDistance = distance;
+              }
+            }
+          }
+        }
+        return nearest;
       }
 
       function drawNoData(ctx, width, height) {
@@ -465,7 +507,7 @@
         });
         const topStocks = [...byStock.entries()].sort((a, b) => b[1] - a[1]).slice(0, 20);
         drawBars("stockChart", topStocks.map((entry) => entry[0]), topStocks.map((entry) => entry[1].length), "#60a5fa", true, topStocks.map((entry) => entry[1]));
-        const sortedRatios = [...rows].sort((a, b) => a["P:L"] - b["P:L"]).slice(0, 45);
+        const sortedRatios = rows.filter((row) => Number.isFinite(row["P:L"])).sort((a, b) => a["P:L"] - b["P:L"]).slice(0, 45);
         drawBars("ratioChart", sortedRatios.map((row) => `${row.STOCK} · ${ratio(row["P:L"])}`), sortedRatios.map((row) => row["P:L"]), "#4ade80", true, sortedRatios.map((row) => [row]));
         drawScatter(rows);
         const buckets = [
@@ -528,7 +570,7 @@
             if (index === 1) td.className = "stock";
             if (index === 10) td.className = "profit";
             if (index === 11) td.className = "loss";
-            if (index === 13) td.className = row["P:L"] <= 3 ? "ratio-good" : row["P:L"] <= 5 ? "ratio-medium" : "ratio-poor";
+            if (index === 13) td.className = ratioClass(row["P:L"]);
             tr.append(td);
           });
           return tr;
@@ -547,11 +589,13 @@
           const x = event.offsetX, y = event.offsetY;
           let hit;
           if (canvasId === "scatterChart") {
-            hit = chartHits[canvasId].reduce((nearest, point) => {
-              const distance = Math.hypot(point.x - x, point.y - y);
-              return distance < nearest.distance ? { point, distance } : nearest;
-            }, { point: null, distance: 9 });
-            if (hit.point) showChartDetails(chartTitles[canvasId], `${hit.point.row.STOCK} · P:L ${ratio(hit.point.row["P:L"])}`, [hit.point.row]);
+            hit = scatterPointAt(x, y);
+            if (hit) {
+              const label = hit.rows.length === 1
+                ? `${hit.rows[0].STOCK} · P:L ${ratio(hit.rows[0]["P:L"])}`
+                : `${hit.rows[0].STOCK} · ${hit.rows.length} overlapping spreads`;
+              showChartDetails(chartTitles[canvasId], label, hit.rows);
+            }
           } else {
             hit = [...(chartHits[canvasId] || [])].reverse().find((item) =>
               x >= item.x && x <= item.x + item.width && y >= item.y && y <= item.y + item.height
@@ -562,7 +606,7 @@
         canvas.addEventListener("pointermove", (event) => {
           const x = event.offsetX, y = event.offsetY;
           if (canvasId === "scatterChart") {
-            canvas.classList.toggle("interactive", (chartHits[canvasId] || []).some((point) => Math.hypot(point.x - x, point.y - y) <= 8));
+            canvas.classList.toggle("interactive", Boolean(scatterPointAt(x, y, 8)));
           } else {
             canvas.classList.toggle("interactive", (chartHits[canvasId] || []).some((item) =>
               x >= item.x && x <= item.x + item.width && y >= item.y && y <= item.y + item.height
@@ -605,7 +649,7 @@
             if (index === 1) td.className = "stock";
             if (index === 10) td.className = "profit";
             if (index === 11) td.className = "loss";
-            if (index === 13) td.className = row["P:L"] <= 3 ? "ratio-good" : row["P:L"] <= 5 ? "ratio-medium" : "ratio-poor";
+            if (index === 13) td.className = ratioClass(row["P:L"]);
             tr.append(td);
           });
           return tr;
@@ -642,7 +686,11 @@
         button.disabled = true;
         $("#status").textContent = `Loading latest ${strategyName} scan…`;
         try {
-          const response = await fetch(`http://127.0.0.1:8787/api/results/${fileName}?ts=${Date.now()}`);
+          const apiUrl = new URL(apiBase);
+          if (location.protocol === "https:" && apiUrl.protocol !== "https:") {
+            throw new Error("Latest Scan requires an HTTPS controller on secure pages. Upload the CSV or configure an HTTPS controller.");
+          }
+          const response = await fetch(`${apiBase}/api/results/${fileName}?ts=${Date.now()}`);
           if (!response.ok) {
             if (response.status === 404) throw new Error(`No latest ${strategyName} scan result is available yet.`);
             throw new Error(`Unable to load the latest scan (HTTP ${response.status}).`);
@@ -679,7 +727,11 @@
         $("#stockFilter").selectedIndex = -1;
         applyFilters();
       });
-      window.addEventListener("resize", () => { if (state.rows.length) drawCharts(state.filtered); });
+      let resizeTimer;
+      window.addEventListener("resize", () => {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(() => { if (state.rows.length) drawCharts(state.filtered); }, 120);
+      });
     })();
   </script>
 </body>

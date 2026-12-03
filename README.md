@@ -111,6 +111,8 @@ Start the complete local workflow:
 npm.cmd start
 ```
 
+The standalone opportunity tracker is available at `http://localhost:5173/opportunity-tracker.html`. On HTTPS hosting, Latest Scan uses the same-origin `/api/results` endpoint by default; configure a controller endpoint with `?controller=https://controller.example` when using a separate HTTPS controller. The controller must allow cross-origin requests if it is hosted on another origin.
+
 Run Python unit tests:
 
 ```powershell
