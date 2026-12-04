@@ -214,8 +214,7 @@ def calculate_credit_spread(short_leg: Option, long_leg: Option, lot_size: int, 
 
 def scan_credit_spread(options: List[Option], lot_size=1, spot=0, option_type="PUT", expiry=None,
                        min_otm_percent=3.0, max_otm_percent=8.0, max_spread_width=200,
-                       min_profit_to_loss=3.0, max_profit_to_loss=5.0, min_oi=100000, min_volume=100000,
-                       min_delta=0.05, max_delta=0.10):
+                       min_profit_to_loss=3.0, max_profit_to_loss=5.0, min_oi=100000, min_volume=100000):
     option_type = option_type.upper()
     if spot <= 0 or option_type not in {"PUT", "CALL"}:
         return []
@@ -234,10 +233,6 @@ def scan_credit_spread(options: List[Option], lot_size=1, spot=0, option_type="P
         otm_percent = otm_points / spot * 100.0
         if otm_percent < min_otm_percent or (max_otm_percent is not None and otm_percent > max_otm_percent):
             continue
-        if expiry:
-            short_delta = abs(calculate_delta(spot, short_leg.strike, expiry, short_leg.bid_iv, option_type))
-            if short_delta < min_delta or (max_delta is not None and short_delta > max_delta):
-                continue
         for long_leg in options:
             if long_leg.oi < min_oi or long_leg.volume < min_volume:
                 continue
@@ -266,8 +261,6 @@ def calculate_bps(short_put, long_put, lot_size, spot, expiry=None):
 
 
 def scan_bps(puts, lot_size=1, spot=0, expiry=None, min_otm_percent=3.0, max_otm_percent=8.0,
-             max_spread_width=200, min_profit_to_loss=3.0, max_profit_to_loss=5.0, min_oi=100000, min_volume=100000,
-             min_delta=0.05, max_delta=0.10):
+             max_spread_width=200, min_profit_to_loss=3.0, max_profit_to_loss=5.0, min_oi=100000, min_volume=100000):
     return scan_credit_spread(puts, lot_size, spot, "PUT", expiry, min_otm_percent, max_otm_percent,
-                              max_spread_width, min_profit_to_loss, max_profit_to_loss, min_oi, min_volume,
-                              min_delta, max_delta)
+                              max_spread_width, min_profit_to_loss, max_profit_to_loss, min_oi, min_volume)

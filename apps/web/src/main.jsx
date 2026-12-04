@@ -89,7 +89,7 @@ const screenMode=pageParams.get("screen");
 const trackerController=pageParams.get("controller");
 const[activePanel,setActivePanel]=useState(screenMode==="workbench"?"analysis":"scan");
 const[showSessionToken,setShowSessionToken]=useState(false);
-const[rows,setRows]=useState([]),[fileName,setFileName]=useState(""),[dataTimestamp,setDataTimestamp]=useState(null),[strategy,setStrategy]=useState("BULL_PUT"),[minOtm,setMinOtm]=useState(5),[maxOtm,setMaxOtm]=useState(20),[maxWidth,setMaxWidth]=useState(2000),[minPL,setMinPL]=useState(1),[maxPL,setMaxPL]=useState(8),[minDelta,setMinDelta]=useState(.05),[maxDelta,setMaxDelta]=useState(.10),[expiry,setExpiry]=useState(""),[topN,setTopN]=useState(25),[sortBy,setSortBy]=useState("SCORE"),[search,setSearch]=useState(""),[selected,setSelected]=useState(null),[plSelection,setPlSelection]=useState(null),[loadingDemo,setLoadingDemo]=useState(false),[gradeFilter,setGradeFilter]=useState(["A+","A","B","C","D"]),[gradeOpen,setGradeOpen]=useState(false),[filterNotice,setFilterNotice]=useState(""),[applied,setApplied]=useState({minOtm:5,maxOtm:20,maxWidth:2000,minPL:1,maxPL:8,minDelta:.05,maxDelta:.10,grades:["A+","A","B","C","D"],search:""}),[scenario,setScenario]=useState(null),[controller,setController]=useState({running:false,status:"idle",message:"Ready",lines:[],error:null}),[runCfg,setRunCfg]=useState({host:"",user:"ec2-user",keyPath:"",remoteDir:"/home/ec2-user/option-scanner",csvPublicDir:"",sessionToken:"",minOI:10000,minVolume:10000}),[runPanel,setRunPanel]=useState(true),[lastRunConfig,setLastRunConfig]=useState(null),[logTimes,setLogTimes]=useState([]),[csvInputKey,setCsvInputKey]=useState(0),[tableResetKey,setTableResetKey]=useState(0),[showBestRevision,setShowBestRevision]=useState(0),[completeFilters,setCompleteFilters]=useState({});
+const[rows,setRows]=useState([]),[fileName,setFileName]=useState(""),[dataTimestamp,setDataTimestamp]=useState(null),[strategy,setStrategy]=useState("BULL_PUT"),[minOtm,setMinOtm]=useState(5),[maxOtm,setMaxOtm]=useState(20),[maxWidth,setMaxWidth]=useState(2000),[minPL,setMinPL]=useState(1),[maxPL,setMaxPL]=useState(8),[expiry,setExpiry]=useState(""),[topN,setTopN]=useState(25),[sortBy,setSortBy]=useState("SCORE"),[search,setSearch]=useState(""),[selected,setSelected]=useState(null),[plSelection,setPlSelection]=useState(null),[loadingDemo,setLoadingDemo]=useState(false),[gradeFilter,setGradeFilter]=useState(["A+","A","B","C","D"]),[gradeOpen,setGradeOpen]=useState(false),[filterNotice,setFilterNotice]=useState(""),[applied,setApplied]=useState({minOtm:5,maxOtm:20,maxWidth:2000,minPL:1,maxPL:8,grades:["A+","A","B","C","D"],search:""}),[scenario,setScenario]=useState(null),[controller,setController]=useState({running:false,status:"idle",message:"Ready",lines:[],error:null}),[runCfg,setRunCfg]=useState({host:"",user:"ec2-user",keyPath:"",remoteDir:"/home/ec2-user/option-scanner",csvPublicDir:"",sessionToken:"",minOI:10000,minVolume:10000}),[runPanel,setRunPanel]=useState(true),[lastRunConfig,setLastRunConfig]=useState(null),[logTimes,setLogTimes]=useState([]),[csvInputKey,setCsvInputKey]=useState(0),[tableResetKey,setTableResetKey]=useState(0),[showBestRevision,setShowBestRevision]=useState(0),[completeFilters,setCompleteFilters]=useState({});
 
 const isCall=strategy==="BEAR_CALL";
 const[logHeader,setLogHeader]=useState(null),[logCopyLabel,setLogCopyLabel]=useState("Copy log");
@@ -127,7 +127,7 @@ React.useEffect(()=>{
 React.useEffect(()=>{setLogHeader(activePanel==="scan"&&runPanel?document.querySelector(".runLogHead"):null)},[activePanel,runPanel,controller.lines]);
 React.useEffect(()=>{setStockToolbar(activePanel==="analysis"?document.querySelector(".stockProfitFilters"):null)},[activePanel,rows.length]);
 
-const DEFAULT_FILTERS={minOtm:5,maxOtm:20,maxWidth:2000,minPL:1,maxPL:8,minDelta:.05,maxDelta:.10,grades:["A+","A","B","C","D"],search:""};
+const DEFAULT_FILTERS={minOtm:5,maxOtm:20,maxWidth:2000,minPL:1,maxPL:8,grades:["A+","A","B","C","D"],search:""};
 const load=(data,name,scanConfig=null,sourceTimestamp=null)=>{
   const parsed=normalize(data);
   const cfg=scanConfig||null;
@@ -149,17 +149,13 @@ const load=(data,name,scanConfig=null,sourceTimestamp=null)=>{
     setMaxWidth(num(cfg.maxWidth));
     setMinPL(num(cfg.minPL));
     setMaxPL(num(cfg.maxPL));
-    setMinDelta(num(cfg.minDelta ?? .05));
-    setMaxDelta(num(cfg.maxDelta ?? .10));
-    setApplied(a=>({...a,minOtm:num(cfg.minOtm),maxOtm:num(cfg.maxOtm),maxWidth:num(cfg.maxWidth),minPL:num(cfg.minPL),maxPL:num(cfg.maxPL),minDelta:num(cfg.minDelta ?? .05),maxDelta:num(cfg.maxDelta ?? .10)}));
+    setApplied(a=>({...a,minOtm:num(cfg.minOtm),maxOtm:num(cfg.maxOtm),maxWidth:num(cfg.maxWidth),minPL:num(cfg.minPL),maxPL:num(cfg.maxPL)}));
   }else{
     setMinOtm(DEFAULT_FILTERS.minOtm);
     setMaxOtm(DEFAULT_FILTERS.maxOtm);
     setMaxWidth(DEFAULT_FILTERS.maxWidth);
     setMinPL(DEFAULT_FILTERS.minPL);
     setMaxPL(DEFAULT_FILTERS.maxPL);
-    setMinDelta(DEFAULT_FILTERS.minDelta);
-    setMaxDelta(DEFAULT_FILTERS.maxDelta);
     setApplied({...DEFAULT_FILTERS,grades:[...DEFAULT_FILTERS.grades]});
   }
   setSearch("");
@@ -187,7 +183,7 @@ const matching=useMemo(()=>scored.filter(r=>r.STOCK.toLowerCase().includes(appli
 
 // Base screening is evaluated first. Grade filtering must NOT participate here,
 // because grades are recalculated for the current screening universe below.
-const screened=useMemo(()=>matching.filter(r=>r["OTM%"]>=applied.minOtm&&r["OTM%"]<=applied.maxOtm&&r.WIDTH<=applied.maxWidth&&r["P:L"]>=applied.minPL&&r["P:L"]<=applied.maxPL&&(!r.SELL_DELTA||(Math.abs(r.SELL_DELTA)>=applied.minDelta&&Math.abs(r.SELL_DELTA)<=applied.maxDelta))),[matching,applied.minOtm,applied.maxOtm,applied.maxWidth,applied.minPL,applied.maxPL,applied.minDelta,applied.maxDelta]);
+const screened=useMemo(()=>matching.filter(r=>r["OTM%"]>=applied.minOtm&&r["OTM%"]<=applied.maxOtm&&r.WIDTH<=applied.maxWidth&&r["P:L"]>=applied.minPL&&r["P:L"]<=applied.maxPL),[matching,applied.minOtm,applied.maxOtm,applied.maxWidth,applied.minPL,applied.maxPL]);
 
 // Rank the CURRENT screening universe first. The ranking therefore changes
 // when OTM / width / P:L criteria change.
@@ -316,7 +312,6 @@ const validateFilters=()=>{
   const checks=[];
   if(num(minOtm)>num(maxOtm))checks.push("OTM min must be <= OTM max");
   if(num(minPL)>num(maxPL))checks.push("P:L min must be <= P:L max");
-  if(num(minDelta)<0||num(maxDelta)>1||num(minDelta)>num(maxDelta))checks.push("Delta range must be between 0 and 1");
   if(num(maxWidth)<=0)checks.push("Spread width must be greater than zero");
   return checks;
 };
@@ -327,11 +322,11 @@ const applyFilters=()=>{
     return;
   }
   setFilterNotice("");
-  setApplied({minOtm,maxOtm,maxWidth,minPL,maxPL,minDelta,maxDelta,grades:[...gradeFilter],search});
+  setApplied({minOtm,maxOtm,maxWidth,minPL,maxPL,grades:[...gradeFilter],search});
   setShowBestRevision(revision=>revision+1);
   setGradeOpen(false);
 };
-const resetScreen=()=>{const grades=["A+","A","B","C","D"];setMinOtm(5);setMaxOtm(20);setMaxWidth(2000);setMinPL(1);setMaxPL(8);setMinDelta(.05);setMaxDelta(.10);setSearch("");setGradeFilter(grades);setFilterNotice("");setApplied({minOtm:5,maxOtm:20,maxWidth:2000,minPL:1,maxPL:8,minDelta:.05,maxDelta:.10,grades,search:""});setShowBestRevision(revision=>revision+1);setGradeOpen(false)};
+const resetScreen=()=>{const grades=["A+","A","B","C","D"];setMinOtm(5);setMaxOtm(20);setMaxWidth(2000);setMinPL(1);setMaxPL(8);setSearch("");setGradeFilter(grades);setFilterNotice("");setApplied({minOtm:5,maxOtm:20,maxWidth:2000,minPL:1,maxPL:8,grades,search:""});setShowBestRevision(revision=>revision+1);setGradeOpen(false)};
 const openStrategy=useCallback(r=>{setSelected(r);setScenario({lots:1,spot:r.SPOT,sellStrike:r.SELL,buyStrike:r.BUY,lotSize:r.LOT,sellBid:r.SELL_BID,sellOffer:r.SELL_OFFER,buyBid:r.BUY_BID,buyOffer:r.BUY_OFFER,sellPrice:r.SELL_BID||0,buyPrice:r.BUY_OFFER||0})},[]);
 const updateScenario=(key,value)=>setScenario(s=>({...s,[key]:value}));
 const calc=useMemo(()=>{if(!selected||!scenario)return null;const lots=Math.max(1,num(scenario.lots)),spot=num(scenario.spot),sellStrike=num(scenario.sellStrike),buyStrike=num(scenario.buyStrike),lotSize=Math.max(1,num(scenario.lotSize)),sellPrice=num(scenario.sellPrice),buyPrice=num(scenario.buyPrice);const credit=sellPrice-buyPrice,width=Math.abs(buyStrike-sellStrike),quantity=lotSize*lots,maxProfit=credit*quantity,maxLoss=(width-credit)*quantity,breakeven=isCall?sellStrike+credit:sellStrike-credit,otmPts=isCall?sellStrike-spot:spot-sellStrike,otm=spot>0?(otmPts/spot)*100:0,pl=maxProfit>0?maxLoss/maxProfit:0;return{lots,spot,sellStrike,buyStrike,lotSize,sellPrice,buyPrice,credit,width,maxProfit,maxLoss,breakeven,otm,otmPts,pl,quantity};},[selected,scenario]);
@@ -431,8 +426,6 @@ const runScan=async()=>{
       maxWidth:num(maxWidth),
       minPL:num(minPL),
       maxPL:num(maxPL),
-      minDelta:num(minDelta),
-      maxDelta:num(maxDelta),
       minOI:num(runCfg.minOI),
       minVolume:num(runCfg.minVolume),
       expiry:String(expiry).trim()

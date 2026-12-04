@@ -199,9 +199,7 @@ function validateScanConfig(cfg) {
     minPL: Number(cfg.minPL),
     maxPL: Number(cfg.maxPL),
     minOI: Number(cfg.minOI),
-    minVolume: Number(cfg.minVolume),
-    minDelta: Number(cfg.minDelta ?? 0.05),
-    maxDelta: Number(cfg.maxDelta ?? 0.10)
+    minVolume: Number(cfg.minVolume)
   };
 
   for (const [name, value] of Object.entries(numeric)) {
@@ -217,10 +215,6 @@ function validateScanConfig(cfg) {
   if (numeric.minOI < 0 || numeric.minVolume < 0) {
     throw new Error('Minimum OI and volume must be non-negative.');
   }
-  if (numeric.minDelta < 0 || numeric.maxDelta < numeric.minDelta || numeric.maxDelta > 1) {
-    throw new Error('Delta range is invalid.');
-  }
-
   const key = String(cfg.keyPath || process.env.BPS_EC2_KEY_PATH || '').trim();
   if (!key) throw new Error('SSH key path is required.');
   if (!fs.existsSync(key)) throw new Error(`SSH key not found: ${key}`);
@@ -644,8 +638,6 @@ async function performScan(cfg, onInstanceStarted) {
     max_profit_to_loss: validated.numeric.maxPL,
     min_oi: validated.numeric.minOI,
     min_volume: validated.numeric.minVolume,
-    min_delta: validated.numeric.minDelta,
-    max_delta: validated.numeric.maxDelta,
     expiry: formatExpiry(validated.expiry)
   };
 

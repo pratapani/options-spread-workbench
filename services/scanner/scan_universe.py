@@ -64,8 +64,6 @@ def load_scan_config():
         "max_profit_to_loss",
         "min_oi",
         "min_volume",
-        "min_delta",
-        "max_delta",
     }
 
     try:
@@ -107,8 +105,6 @@ def load_scan_config():
             ),
             "min_oi": float(cfg["min_oi"]),
             "min_volume": float(cfg["min_volume"]),
-            "min_delta": float(cfg["min_delta"]),
-            "max_delta": float(cfg["max_delta"]),
         }
     except (TypeError, ValueError):
         print("ERROR: Invalid numeric scan configuration.")
@@ -135,10 +131,6 @@ def load_scan_config():
         < out["min_profit_to_loss"]
     ):
         print("ERROR: Invalid P:L range.")
-        raise SystemExit(1)
-
-    if out["min_delta"] < 0 or out["max_delta"] < out["min_delta"] or out["max_delta"] > 1:
-        print("ERROR: Delta range must be between 0 and 1, with min_delta <= max_delta.")
         raise SystemExit(1)
 
     return out
@@ -628,8 +620,6 @@ def run_scan():
                 cfg["max_profit_to_loss"],
                 cfg["min_oi"],
                 cfg["min_volume"],
-                cfg["min_delta"],
-                cfg["max_delta"],
             )
 
             for result in results:
